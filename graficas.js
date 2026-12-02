@@ -5,19 +5,29 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function f1(n) { return n == null || isNaN(n) ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
   var W = 360, LBL = 104, X0 = LBL, X1 = W - 34;
-  // Colores y estilos en línea (no clases ni variables CSS) para que también salgan al generar PDF o imagen
-  var COL = { '--s1': '#2a78d6', '--s2': '#eb6834', '--b-bajo': '#d63d4b', '--b-medio': '#e0a100', '--b-alto': '#1e9e63' };
-  var FONT = 'font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"';
-  var ST = {
-    grid: 'stroke="#e9e7f0" stroke-width="1"',
-    umbral: 'stroke="#d63d4b" stroke-width="1" stroke-dasharray="3 3" stroke-opacity="0.6"',
-    axis: FONT + ' font-size="9" fill="#6b6880"',
-    label: FONT + ' font-size="11" fill="#1f1d2b"',
-    value: FONT + ' font-size="10" font-weight="600" fill="#1f1d2b"',
-    muted: FONT + ' font-size="10" fill="#6b6880"',
-    inn: FONT + ' font-size="10" font-weight="700" fill="#ffffff"',
-    innDark: FONT + ' font-size="10" font-weight="700" fill="#0b0b0b"'
+  // Colores y estilos en línea (no clases ni variables CSS) para que también salgan al generar PDF o imagen.
+  // Dos paletas de la marca: clara y oscura. El PDF siempre se genera con la clara.
+  var PALETAS = {
+    claro: { '--s1': '#24627F', '--s2': '#E99A43', '--b-bajo': '#C8463D', '--b-medio': '#E0A33A', '--b-alto': '#2E8B63',
+      grid: '#E6E0D3', ink: '#1B2A33', muted: '#5B6770', on: '#ffffff', fondo: '#ffffff' },
+    oscuro: { '--s1': '#6FA9C6', '--s2': '#E99A43', '--b-bajo': '#E86A60', '--b-medio': '#E8B04E', '--b-alto': '#4FB487',
+      grid: '#1F3A4A', ink: '#E7EEF1', muted: '#9DB0BA', on: '#0A1A23', fondo: '#112532' }
   };
+  var COL = PALETAS.claro;
+  var FONT = 'font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"';
+  var ST = {};
+  function usarTema(nombre) {
+    COL = PALETAS[nombre] || PALETAS.claro;
+    ST.grid = 'stroke="' + COL.grid + '" stroke-width="1"';
+    ST.umbral = 'stroke="' + COL['--b-bajo'] + '" stroke-width="1" stroke-dasharray="3 3" stroke-opacity="0.7"';
+    ST.axis = FONT + ' font-size="9" fill="' + COL.muted + '"';
+    ST.label = FONT + ' font-size="11" fill="' + COL.ink + '"';
+    ST.value = FONT + ' font-size="10" font-weight="600" fill="' + COL.ink + '"';
+    ST.muted = FONT + ' font-size="10" fill="' + COL.muted + '"';
+    ST.inn = FONT + ' font-size="10" font-weight="700" fill="' + COL.on + '"';
+    ST.innDark = FONT + ' font-size="10" font-weight="700" fill="#0b0b0b"';
+  }
+  usarTema('claro');
   function col(v) { return COL[v] || v; }
 
   function leyenda(items) {
@@ -92,7 +102,7 @@
       pts.forEach(function (p) {
         if (!p) return;
         last = p;
-        s += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="5" stroke="#ffffff" stroke-width="2" fill="' + col(se.color) + '"><title>' + esc(se.nombre + ': ' + f1(p[2])) + '</title></circle>';
+        s += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="5" stroke="' + COL.fondo + '" stroke-width="2" fill="' + col(se.color) + '"><title>' + esc(se.nombre + ': ' + f1(p[2])) + '</title></circle>';
       });
       if (last) etiquetas.push({ x: last[0] + 9, y: last[1] + 4, t: f1(last[2]) });
     });
@@ -103,5 +113,5 @@
     return leyenda(o.series) + s + '</svg>';
   }
 
-  root.Graficas = { barrasH: barrasH, apiladas: apiladas, lineas: lineas };
+  root.Graficas = { barrasH: barrasH, apiladas: apiladas, lineas: lineas, usarTema: usarTema };
 })(this);

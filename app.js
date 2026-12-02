@@ -38,6 +38,71 @@
 
   var $app = document.getElementById('app');
 
+  // ===================== Íconos (trazo de línea, mismo grosor en toda la app) =====================
+  var TRAZOS = {
+    lista: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+    lapiz: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    examen: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/>',
+    grafica: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    cambiar: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+    estrella: '<path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/>',
+    resultados: '<path d="m3 7 2 2 4-4"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+    carpeta: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    escuela: '<path d="m3 10 9-6 9 6"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/><path d="M2 20h20"/>',
+    libro: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+    alumnos: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+    calendario: '<rect x="3" y="4.5" width="18" height="17" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+    bandeja: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+    suplente: '<circle cx="10" cy="7.5" r="3.5"/><path d="M3 20a7 7 0 0 1 9.5-6.5"/><circle cx="17.5" cy="17" r="4"/><path d="M17.5 15v2l1.3 1.3"/>',
+    usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    candado: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    escudo: '<path d="M12 2.5 4 5.5v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10v-6z"/><path d="m9 12 2 2 4-4"/>',
+    basura: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m6 6 1 14h10l1-14"/>',
+    llave: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8"/><path d="m17 6 3 3"/><path d="m15 8 2 2"/>',
+    compartir: '<path d="M12 3v13"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+    documento: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/>',
+    correo: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    alerta: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'
+  };
+  function ico(nombre) {
+    return '<svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (TRAZOS[nombre] || '') + '</svg>';
+  }
+  // Los textos de la app aún usan emojis como marcadores; al pintar se cambian por íconos de línea.
+  var EMOJI_ICONO = [['🧑‍🏫', 'suplente'], ['📋', 'lista'], ['📝', 'lapiz'], ['🧪', 'examen'], ['📊', 'grafica'], ['☰', 'menu'], ['⇄', 'cambiar'],
+    ['⭐', 'estrella'], ['🧾', 'resultados'], ['🗂️', 'carpeta'], ['🏫', 'escuela'], ['📚', 'libro'], ['👧', 'alumnos'], ['📅', 'calendario'],
+    ['📥', 'bandeja'], ['👤', 'usuario'], ['🔒', 'candado'], ['🔐', 'escudo'], ['🗑️', 'basura'], ['🔑', 'llave'], ['📤', 'compartir'], ['📄', 'documento'], ['✉️', 'correo'], ['⚠️', 'alerta'], ['⚠', 'alerta']];
+  function conIconos(html) {
+    for (var i = 0; i < EMOJI_ICONO.length; i++) {
+      if (html.indexOf(EMOJI_ICONO[i][0]) >= 0) html = html.split(EMOJI_ICONO[i][0]).join(ico(EMOJI_ICONO[i][1]));
+    }
+    return html;
+  }
+  var LOGO = '<div class="logo logo-completo"><img src="marca/logo.webp" alt="Sísifo. Cada subida tiene su sentido" width="230" height="202"></div>';
+  var ISOTIPO = '<div class="logo logo-iso"><img src="marca/isotipo.webp" alt="Sísifo" width="92" height="60"></div>';
+  var SPLASH = '<div class="splash">' + LOGO.replace('logo logo-completo', 'logo-completo') + '<div class="spinner" role="status" aria-label="Cargando"></div></div>';
+
+  // ===================== Apariencia: automático, claro u oscuro =====================
+  function temaGuardado() { try { return localStorage.getItem('sisifo_tema') || 'auto'; } catch (e) { return 'auto'; } }
+  function temaEfectivo() {
+    var t = temaGuardado();
+    if (t === 'auto') return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro';
+    return t;
+  }
+  function aplicarTema() {
+    var t = temaGuardado();
+    if (t === 'auto') delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = t;
+    var meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', temaEfectivo() === 'oscuro' ? '#0A1A23' : '#123B50');
+    if (window.Graficas) Graficas.usarTema(temaEfectivo());
+  }
+  aplicarTema();
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    var alCambiar = function () { if (temaGuardado() === 'auto') { aplicarTema(); if (S.token && S.user) render(); } };
+    if (mq.addEventListener) mq.addEventListener('change', alCambiar); else if (mq.addListener) mq.addListener(alCambiar);
+  }
+
   // ===================== Utilidades =====================
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -80,7 +145,7 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, isError ? 4500 : 2200);
   }
 
-  function openModal(html) { document.getElementById('modal-card').innerHTML = html; document.getElementById('modal').hidden = false; }
+  function openModal(html) { document.getElementById('modal-card').innerHTML = conIconos(html); document.getElementById('modal').hidden = false; }
   function closeModal() { document.getElementById('modal').hidden = true; }
   document.getElementById('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
 
@@ -162,7 +227,7 @@
     if (S.auth === 'nueva') return renderLogin();
     if (!S.token || !S.user) return renderLogin();
     if (S.user && !S.user.aceptoAviso) return renderAviso();
-    if (!S.groupsLoaded) return renderShell('<div class="loading"><div class="spinner"></div>Cargando…</div>', false);
+    if (!S.groupsLoaded) return renderShell('<div class="loading"><div class="spinner"></div>Cargando tus grupos…</div>', false);
     if (!S.grupoId || S.view === 'grupos') return renderShell(viewGrupos(), false);
     if (S.loading || !S.data) return renderShell('<div class="loading"><div class="spinner"></div>Cargando grupo…</div>', true);
     if (esSup() && VISTA_PERMISO[S.view] && !puede(VISTA_PERMISO[S.view])) S.view = primeraVista();
@@ -181,7 +246,7 @@
   function renderShell(content, withNav) {
     var g = S.groups.filter(function (x) { return x.id === S.grupoId; })[0];
     var periodos = S.data && withNav ? S.data.periodos : [];
-    var top = '<header class="topbar">' +
+    var top = '<header class="topbar"><img class="marca-mini" src="marca/icono-192.png" alt="" width="34" height="34">' +
       '<div class="title"><b>' + esc(g ? g.nombre : NOMBRE) + '</b><span>' + esc(g && g.escuela ? g.escuela : S.user.nombre) + (g && g.ciclo ? ' · ' + esc(g.ciclo) : '') + '</span></div>' +
       (periodos.length ? '<select data-change="periodo" aria-label="Periodo">' + periodos.map(function (p) {
         var futuro = p.inicio > today();
@@ -193,12 +258,12 @@
     if (withNav) {
       var tabs = [['asistencia', '📋', 'Asistencia'], ['trabajos', '📝', 'Trabajos'], ['examenes', '🧪', 'Exámenes'], ['calificaciones', '📊', 'Calificaciones'], ['mas', '☰', 'Más']]
         .filter(function (t) { return !VISTA_PERMISO[t[0]] || puede(VISTA_PERMISO[t[0]]); });
-      nav = '<nav class="bottomnav">' + tabs.map(function (t) {
+      nav = '<nav class="bottomnav" aria-label="Secciones"><div class="marca-nav"><img src="marca/icono-192.png" alt="" width="36" height="36"><span>SÍSIFO</span></div>' + tabs.map(function (t) {
         return '<button data-act="nav" data-v="' + t[0] + '" class="' + (S.view === t[0] ? 'active' : '') + '"><span class="ic">' + t[1] + '</span>' + t[2] + '</button>';
       }).join('') + '</nav>';
     }
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
-    $app.innerHTML = top + franja + '<main>' + content + '</main>' + nav;
+    $app.innerHTML = conIconos(top + franja + '<main>' + content + '</main>' + nav);
     montarCaptcha();
     $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state').forEach(function (el) { el.disabled = true; });
   }
@@ -302,13 +367,13 @@
 
   function renderLogin() {
     if (!sb) {
-      $app.innerHTML = '<div class="login"><div class="card stack"><div class="logo">⚙️</div><h1>' + esc(NOMBRE) + '</h1><p>Falta configurar la conexión con Supabase en <code>config.js</code>.</p></div></div>';
+      $app.innerHTML = '<div class="login"><div class="card stack">' + ISOTIPO + '<h1>' + esc(NOMBRE) + '</h1><p>Falta configurar la conexión con Supabase en <code>config.js</code>.</p></div></div>';
       return;
     }
     var m = S.auth, html;
     var pie = '<p class="muted small" style="text-align:center">Al usar la app aceptas el <a href="aviso-privacidad.html" target="_blank">aviso de privacidad</a>.</p>';
     if (m === 'registro') {
-      html = '<form class="card stack" id="auth-form" data-modo="registro"><div class="logo">📚</div><h1>Crear cuenta</h1>' +
+      html = '<form class="card stack" id="auth-form" data-modo="registro">' + ISOTIPO + '<h1>Crear cuenta</h1>' +
         '<p class="muted small">Para docentes. Te mandaremos un correo para confirmar tu cuenta.</p>' +
         '<label class="field"><span>Nombre completo (nombre y apellidos)</span><input type="text" name="nombre" autocomplete="name" required maxlength="80"></label>' +
         '<label class="field"><span>Soy</span><select name="rol"><option value="maestra">Maestra</option><option value="maestro">Maestro</option></select></label>' +
@@ -319,26 +384,26 @@
         htmlCaptcha() + '<button class="btn primary block" type="submit">Crear cuenta</button>' +
         '<p class="small" style="text-align:center">¿Ya tienes cuenta? ' + linkAuth('entrar', 'Entra aquí') + '</p>' + pie + '</form>';
     } else if (m === 'recuperar') {
-      html = '<form class="card stack" id="auth-form" data-modo="recuperar"><div class="logo">🔑</div><h1>Recuperar contraseña</h1>' +
+      html = '<form class="card stack" id="auth-form" data-modo="recuperar">' + ISOTIPO + '<h1>Recuperar contraseña</h1>' +
         '<p class="muted small">Escribe el correo de tu cuenta y te mandaremos un enlace para poner una contraseña nueva.</p>' +
         '<label class="field"><span>Correo electrónico</span><input type="email" name="correo" autocomplete="email" autocapitalize="none" required value="' + esc(S.authCorreo) + '"></label>' +
         htmlCaptcha() + '<button class="btn primary block" type="submit">Enviar enlace</button>' +
         '<p class="muted small">¿Eres suplente? Pídele a la maestra titular una contraseña nueva.</p>' +
         '<p class="small" style="text-align:center">' + linkAuth('entrar', '‹ Volver a entrar') + '</p></form>';
     } else if (m === 'revisa') {
-      html = '<div class="card stack"><div class="logo">✉️</div><h1>Revisa tu correo</h1>' +
+      html = '<div class="card stack">' + ISOTIPO + '<h1>Revisa tu correo</h1>' +
         '<p>Te mandamos un enlace a <b>' + esc(S.authCorreo) + '</b>. Ábrelo desde este mismo dispositivo para ' + (S.authRevisa === 'recuperar' ? 'poner tu contraseña nueva.' : 'activar tu cuenta.') + '</p>' +
         '<p class="muted small">Si no llega en unos minutos, revisa la carpeta de spam o correo no deseado.</p>' +
         (S.authRevisa === 'registro' ? htmlCaptcha() + '<button class="btn block" data-act="auth-reenviar">Reenviar el correo</button>' : '') +
         '<button class="btn ghost block" data-act="auth-modo" data-v="entrar">Ya lo abrí: entrar</button></div>';
     } else if (m === 'nueva') {
-      html = '<form class="card stack" id="auth-form" data-modo="nueva"><div class="logo">🔑</div><h1>Contraseña nueva</h1>' +
+      html = '<form class="card stack" id="auth-form" data-modo="nueva">' + ISOTIPO + '<h1>Contraseña nueva</h1>' +
         '<label class="field"><span>Contraseña nueva (mínimo 8)</span><input type="password" name="password" autocomplete="new-password" required minlength="8"></label>' +
         '<label class="field"><span>Repítela</span><input type="password" name="password2" autocomplete="new-password" required minlength="8"></label>' +
         '<button class="btn primary block" type="submit">Guardar y entrar</button>' +
         '<p class="small" style="text-align:center">' + linkAuth('entrar', 'Cancelar') + '</p></form>';
     } else {
-      html = '<form class="card stack" id="auth-form" data-modo="entrar"><div class="logo">📚</div><h1>' + esc(NOMBRE) + '</h1>' +
+      html = '<form class="card stack" id="auth-form" data-modo="entrar">' + LOGO + '<h1 class="hidden">' + esc(NOMBRE) + '</h1>' +
         '<label class="field"><span>Correo (o usuario de suplente)</span><input type="text" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required value="' + esc(S.authCorreo) + '"></label>' +
         '<label class="field"><span>Contraseña</span><input type="password" name="password" autocomplete="current-password" required></label>' +
         htmlCaptcha() + '<button class="btn primary block" type="submit">Entrar</button>' +
@@ -403,7 +468,7 @@
   // ===================== Aviso de privacidad =====================
   function renderAviso() {
     $app.innerHTML = '<div class="login"><div class="card stack">' +
-      '<div class="logo">🔒</div><h2>Aviso de privacidad</h2>' +
+      ISOTIPO + '<h2 style="text-align:center">Aviso de privacidad</h2>' +
       '<p>En esta app vas a registrar datos de tus alumnos (nombres, asistencias y calificaciones), que son datos personales de menores de edad.</p>' +
       '<ul class="small" style="padding-left:18px;margin:0"><li>Solo se usan para tu registro escolar y el cálculo de calificaciones.</li><li>No se venden ni se comparten con terceros.</li><li>Se guardan en una base de datos privada, a la que solo entra la app.</li><li>Te comprometes a usarlos solo para fines escolares.</li></ul>' +
       '<p class="small"><a href="aviso-privacidad.html" target="_blank">Leer el aviso de privacidad completo</a></p>' +
@@ -899,11 +964,14 @@
     var txt = btn.textContent;
     btn.disabled = true; btn.textContent = 'Generando…';
     var el = document.getElementById('resumen-alumno');
-    var restaurar = function () { el.classList.remove('pdf-modo'); render(); };
+    var restaurar = function () { el.classList.remove('pdf-modo'); Graficas.usarTema(temaEfectivo()); render(); };
     Promise.all([
       cargarScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'jspdf'),
       cargarScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', 'html2canvas')
     ]).then(function () {
+      // El PDF siempre sale en colores claros, aunque la app esté en modo oscuro
+      Graficas.usarTema('claro');
+      el.innerHTML = conIconos(viewResumenAlumno());
       el.classList.add('pdf-modo');
       return svgsAImagen(el);
     }).then(function () {
@@ -1081,7 +1149,7 @@
     items.push(['aviso', '🔒', 'Aviso de privacidad', '']);
     html += '<div class="list menu-list" style="margin-top:12px">' + items.map(function (i) {
       return '<div class="item" data-act="mas" data-v="' + i[0] + '"><span class="ic">' + i[1] + '</span><div class="name"><b>' + i[2] + '</b>' + (i[3] ? '<small>' + i[3] + '</small>' : '') + '</div><span>›</span></div>';
-    }).join('') + '</div><div style="margin-top:14px"><button class="btn ghost" data-act="logout">Cerrar sesión</button></div>';
+    }).join('') + '</div>' + htmlApariencia() + '<div style="margin-top:14px"><button class="btn ghost" data-act="logout">Cerrar sesión</button></div>';
     return html;
   }
 
@@ -1310,6 +1378,14 @@
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="carga-guardar">Guardar totales</button></div></div>';
   }
 
+  function htmlApariencia() {
+    var t = temaGuardado();
+    var op = [['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']];
+    return '<h2>Apariencia</h2><div class="card stack"><div class="segmented" role="group" aria-label="Apariencia">' + op.map(function (o) {
+        return '<button type="button" data-act="tema" data-v="' + o[0] + '" class="' + (t === o[0] ? 'active' : '') + '" aria-pressed="' + (t === o[0]) + '">' + o[1] + '</button>';
+      }).join('') + '</div><p class="small muted" style="margin:0">Automático sigue el modo claro u oscuro de tu celular o computadora.</p></div>';
+  }
+
   function viewCuenta() {
     var u = S.user;
     if (!S.cuenta) S.cuenta = { nombre: u.nombre, telefono: u.telefono ? u.telefono.replace(/^\+52/, '') : '' };
@@ -1321,6 +1397,7 @@
       '<label class="field"><span>Cambiar a otro correo</span><input type="email" id="cta-correo" autocapitalize="none" placeholder="nuevo@correo.com"></label>' +
       '<button class="btn" data-act="correo-cambiar">Cambiar correo</button>' +
       '<p class="muted small" style="margin:0">Te mandaremos un enlace al correo nuevo; el cambio se hace al abrirlo.</p></div>' +
+      htmlApariencia() +
       '<h2>Cambiar mi contraseña</h2><div class="card stack"><label class="field"><span>Contraseña actual</span><input type="password" id="pw-actual" autocomplete="current-password"></label>' +
       '<label class="field"><span>Nueva contraseña (mínimo 8, con letras y números)</span><input type="password" id="pw-nueva" autocomplete="new-password"></label>' +
       '<label class="field"><span>Repite la nueva</span><input type="password" id="pw-nueva2" autocomplete="new-password"></label>' +
@@ -1676,6 +1753,10 @@
       var salir = sb ? sb.auth.signOut() : Promise.resolve();
       clearSession(); S.auth = 'entrar'; render();
       salir.catch(function () {});
+    },
+    tema: function (el) {
+      try { if (el.dataset.v === 'auto') localStorage.removeItem('sisifo_tema'); else localStorage.setItem('sisifo_tema', el.dataset.v); } catch (e) { /* sin almacenamiento */ }
+      aplicarTema(); render();
     },
     'auth-modo': function (el) { var inp = document.querySelector('#auth-form [name=correo], #auth-form [name=usuario]'); if (inp && inp.value) S.authCorreo = inp.value.trim(); S.auth = el.dataset.v; if (S.auth !== 'nueva' && history.replaceState) history.replaceState(null, '', urlApp()); render(); },
     'auth-reenviar': function (el) {
@@ -2147,7 +2228,7 @@
       else if (evento === 'TOKEN_REFRESHED' && session) S.token = session.access_token;
       else if (evento === 'SIGNED_OUT' && S.user) { clearSession(); render(); }
     });
-    $app.innerHTML = '<div class="loading"><div class="spinner"></div>Cargando…</div>';
+    $app.innerHTML = SPLASH;
     sb.auth.getSession().then(function (r) {
       var session = r.data && r.data.session;
       if (S.auth === 'nueva') return render();
