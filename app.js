@@ -199,6 +199,7 @@
     }
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
     $app.innerHTML = top + franja + '<main>' + content + '</main>' + nav;
+    montarCaptcha();
     $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state').forEach(function (el) { el.disabled = true; });
   }
 
@@ -230,6 +231,7 @@
     if (c === 'over_email_send_rate_limit' || c === 'over_request_rate_limit' || /rate limit|security purposes/i.test(m)) return new Error('Demasiados intentos. Espera unos minutos y vuelve a intentar');
     if (c === 'email_address_invalid' || /invalid format|email address .* invalid/i.test(m)) return new Error('Revisa tu correo: no parece válido');
     if (c === 'signup_disabled') return new Error('El registro está cerrado por ahora');
+    if (c === 'captcha_failed' || /captcha/i.test(m)) return new Error('No se pudo comprobar que eres una persona. Vuelve a intentarlo');
     if (/database error saving new user/i.test(m)) return new Error('No se pudo crear la cuenta: revisa tu nombre completo y tu celular');
     if (/failed to fetch|network/i.test(m)) return new Error('Sin conexión con el servidor');
     return new Error(m || 'Error');
@@ -239,12 +241,62 @@
   /** Con la sesión abierta: trae el usuario y sus grupos. */
   function entrar(session) {
     S.token = session.access_token; S.auth = 'entrar';
-    if (location.hash && history.replaceState) history.replaceState(null, '', urlApp());
+    if (location.href.indexOf('#') >= 0 && history.replaceState) history.replaceState(null, '', urlApp());
     return api('me').then(function (u) {
       S.user = u; S.view = primeraVista();
       return loadGroups();
     }).then(function () { saveSession(); render(); if (S.grupoId) loadGroupData(); });
   }
+
+  // ===================== CAPTCHA (Cloudflare Turnstile) =====================
+  // Con la protección activada en Supabase Auth, entrar, crear cuenta, recuperar contraseña y reenviar el
+  // correo necesitan un token de Turnstile. Cada token sirve una sola vez.
+  var SITEKEY = CFG.TURNSTILE_SITEKEY || '';
+  var CAP = { cargando: null, widget: null, token: null, esperas: [] };
+  function cargarTurnstile() {
+    if (window.turnstile) return Promise.resolve();
+    if (!CAP.cargando) CAP.cargando = new Promise(function (ok, mal) {
+      var sc = document.createElement('script');
+      sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      sc.async = true;
+      sc.onload = function () { ok(); };
+      sc.onerror = function () { CAP.cargando = null; mal(new Error('No se pudo cargar la verificación de seguridad. Revisa tu conexión.')); };
+      document.head.appendChild(sc);
+    });
+    return CAP.cargando;
+  }
+  function htmlCaptcha() { return SITEKEY ? '<div id="captcha" class="captcha"></div>' : ''; }
+  /** Pone el CAPTCHA en el contenedor #captcha de la pantalla actual (si lo hay). */
+  function montarCaptcha() {
+    if (!SITEKEY || !document.getElementById('captcha')) return;
+    cargarTurnstile().then(function () {
+      var el = document.getElementById('captcha');
+      if (!el || el.dataset.listo) return;
+      if (CAP.widget != null) { try { window.turnstile.remove(CAP.widget); } catch (e) { /* ya no existe */ } }
+      CAP.token = null; el.dataset.listo = '1';
+      CAP.widget = window.turnstile.render(el, {
+        sitekey: SITEKEY, language: 'es', theme: 'light', appearance: 'interaction-only',
+        callback: function (t) {
+          var w = CAP.esperas; CAP.esperas = [];
+          if (w.length) w.forEach(function (f) { f(t); }); else CAP.token = t;
+        },
+        'expired-callback': function () { CAP.token = null; },
+        'error-callback': function () { CAP.token = null; }
+      });
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  /** Token para la siguiente llamada a Supabase Auth; espera a que Turnstile lo entregue. */
+  function tokenCaptcha() {
+    if (!SITEKEY) return Promise.resolve(undefined);
+    if (CAP.token) { var t = CAP.token; CAP.token = null; return Promise.resolve(t); }
+    return new Promise(function (ok, mal) {
+      var hecho = false;
+      CAP.esperas.push(function (t) { hecho = true; ok(t); });
+      setTimeout(function () { if (!hecho) mal(new Error('Completa la verificación de seguridad (arriba del botón) y vuelve a intentar')); }, 20000);
+    });
+  }
+  /** Después de cada intento se pide un token nuevo. */
+  function renovarCaptcha() { CAP.token = null; if (CAP.widget != null && window.turnstile) { try { window.turnstile.reset(CAP.widget); } catch (e) { /* nada */ } } }
 
   function linkAuth(modo, texto) { return '<a href="#" data-act="auth-modo" data-v="' + modo + '">' + texto + '</a>'; }
 
@@ -264,20 +316,20 @@
         '<label class="field"><span>Celular (opcional, 10 dígitos)</span><input type="tel" name="telefono" autocomplete="tel-national" inputmode="numeric" maxlength="16" placeholder="33 1234 5678"></label>' +
         '<label class="field"><span>Contraseña (mínimo 8, con letras y números)</span><input type="password" name="password" autocomplete="new-password" required minlength="8"></label>' +
         '<label class="field"><span>Repite la contraseña</span><input type="password" name="password2" autocomplete="new-password" required minlength="8"></label>' +
-        '<button class="btn primary block" type="submit">Crear cuenta</button>' +
+        htmlCaptcha() + '<button class="btn primary block" type="submit">Crear cuenta</button>' +
         '<p class="small" style="text-align:center">¿Ya tienes cuenta? ' + linkAuth('entrar', 'Entra aquí') + '</p>' + pie + '</form>';
     } else if (m === 'recuperar') {
       html = '<form class="card stack" id="auth-form" data-modo="recuperar"><div class="logo">🔑</div><h1>Recuperar contraseña</h1>' +
         '<p class="muted small">Escribe el correo de tu cuenta y te mandaremos un enlace para poner una contraseña nueva.</p>' +
         '<label class="field"><span>Correo electrónico</span><input type="email" name="correo" autocomplete="email" autocapitalize="none" required value="' + esc(S.authCorreo) + '"></label>' +
-        '<button class="btn primary block" type="submit">Enviar enlace</button>' +
+        htmlCaptcha() + '<button class="btn primary block" type="submit">Enviar enlace</button>' +
         '<p class="muted small">¿Eres suplente? Pídele a la maestra titular una contraseña nueva.</p>' +
         '<p class="small" style="text-align:center">' + linkAuth('entrar', '‹ Volver a entrar') + '</p></form>';
     } else if (m === 'revisa') {
       html = '<div class="card stack"><div class="logo">✉️</div><h1>Revisa tu correo</h1>' +
         '<p>Te mandamos un enlace a <b>' + esc(S.authCorreo) + '</b>. Ábrelo desde este mismo dispositivo para ' + (S.authRevisa === 'recuperar' ? 'poner tu contraseña nueva.' : 'activar tu cuenta.') + '</p>' +
         '<p class="muted small">Si no llega en unos minutos, revisa la carpeta de spam o correo no deseado.</p>' +
-        (S.authRevisa === 'registro' ? '<button class="btn block" data-act="auth-reenviar">Reenviar el correo</button>' : '') +
+        (S.authRevisa === 'registro' ? htmlCaptcha() + '<button class="btn block" data-act="auth-reenviar">Reenviar el correo</button>' : '') +
         '<button class="btn ghost block" data-act="auth-modo" data-v="entrar">Ya lo abrí: entrar</button></div>';
     } else if (m === 'nueva') {
       html = '<form class="card stack" id="auth-form" data-modo="nueva"><div class="logo">🔑</div><h1>Contraseña nueva</h1>' +
@@ -289,20 +341,21 @@
       html = '<form class="card stack" id="auth-form" data-modo="entrar"><div class="logo">📚</div><h1>' + esc(NOMBRE) + '</h1>' +
         '<label class="field"><span>Correo (o usuario de suplente)</span><input type="text" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required value="' + esc(S.authCorreo) + '"></label>' +
         '<label class="field"><span>Contraseña</span><input type="password" name="password" autocomplete="current-password" required></label>' +
-        '<button class="btn primary block" type="submit">Entrar</button>' +
+        htmlCaptcha() + '<button class="btn primary block" type="submit">Entrar</button>' +
         '<p class="small" style="text-align:center">' + linkAuth('recuperar', '¿Olvidaste tu contraseña?') + '</p>' +
         '<div style="border-top:1px solid var(--line);padding-top:12px;text-align:center"><p class="small" style="margin:0 0 8px">¿Eres docente y no tienes cuenta?</p><button type="button" class="btn block" data-act="auth-modo" data-v="registro">Crear cuenta</button></div>' + pie + '</form>';
     }
     $app.innerHTML = '<div class="login">' + html + '</div>';
     var form = document.getElementById('auth-form');
     if (form) form.addEventListener('submit', enviarAuth);
+    montarCaptcha();
   }
 
   function enviarAuth(e) {
     e.preventDefault();
     var f = e.target, modo = f.dataset.modo, btn = f.querySelector('button[type=submit]'), txt = btn.textContent;
     var listo = function () { btn.disabled = false; btn.textContent = txt; };
-    var fallo = function (err) { toast(err.message, true); listo(); };
+    var fallo = function (err) { renovarCaptcha(); toast(err.message, true); listo(); };
     if ((modo === 'registro' || modo === 'nueva') && f.password.value !== f.password2.value) return toast('Las contraseñas no coinciden', true);
     if ((modo === 'registro' || modo === 'nueva') && !(/[A-Za-z]/.test(f.password.value) && /\d/.test(f.password.value))) return toast('La contraseña debe llevar letras y números', true);
     if (modo === 'registro') {
@@ -312,8 +365,10 @@
       if (correo.slice(-DOMINIO_SUP.length - 1) === '@' + DOMINIO_SUP) return toast('Usa tu correo personal', true);
       btn.disabled = true; btn.textContent = 'Creando cuenta…';
       S.authCorreo = correo;
-      sb.auth.signUp({ email: correo, password: f.password.value, options: { emailRedirectTo: urlApp(), data: { nombre: nombre, telefono: tel, rol: f.rol.value } } })
-        .then(authOk).then(function (d) {
+      var datos = { nombre: nombre, telefono: tel, rol: f.rol.value }, clave = f.password.value;
+      tokenCaptcha().then(function (cap) {
+        return sb.auth.signUp({ email: correo, password: clave, options: { emailRedirectTo: urlApp(), data: datos, captchaToken: cap } });
+      }).then(authOk).then(function (d) {
           // Si el correo ya tenía cuenta, Supabase no lo dice (para no revelar quién está registrado): devuelve un usuario sin identidades.
           if (d.user && d.user.identities && d.user.identities.length === 0) throw errorAuth({ code: 'user_already_exists' });
           if (d.session) return entrar(d.session);
@@ -323,7 +378,7 @@
       var c = f.correo.value.trim().toLowerCase();
       btn.disabled = true; btn.textContent = 'Enviando…';
       S.authCorreo = c;
-      sb.auth.resetPasswordForEmail(c, { redirectTo: urlApp() }).then(authOk)
+      tokenCaptcha().then(function (cap) { return sb.auth.resetPasswordForEmail(c, { redirectTo: urlApp(), captchaToken: cap }); }).then(authOk)
         .then(function () { S.auth = 'revisa'; S.authRevisa = 'recuperar'; render(); }).catch(fallo);
     } else if (modo === 'nueva') {
       btn.disabled = true; btn.textContent = 'Guardando…';
@@ -335,7 +390,8 @@
       var correoE = correoDeEntrada(f.usuario.value);
       btn.disabled = true; btn.textContent = 'Entrando…';
       S.authCorreo = f.usuario.value.trim();
-      sb.auth.signInWithPassword({ email: correoE, password: f.password.value }).then(authOk)
+      var claveE = f.password.value;
+      tokenCaptcha().then(function (cap) { return sb.auth.signInWithPassword({ email: correoE, password: claveE, options: { captchaToken: cap } }); }).then(authOk)
         .then(function (d) { return entrar(d.session); })
         .catch(function (err) {
           if (/confirma tu correo/.test(err.message)) { S.auth = 'revisa'; S.authRevisa = 'registro'; S.authCorreo = correoE; render(); }
@@ -1268,7 +1324,7 @@
       '<h2>Cambiar mi contraseña</h2><div class="card stack"><label class="field"><span>Contraseña actual</span><input type="password" id="pw-actual" autocomplete="current-password"></label>' +
       '<label class="field"><span>Nueva contraseña (mínimo 8, con letras y números)</span><input type="password" id="pw-nueva" autocomplete="new-password"></label>' +
       '<label class="field"><span>Repite la nueva</span><input type="password" id="pw-nueva2" autocomplete="new-password"></label>' +
-      '<button class="btn primary" data-act="pw-guardar">Cambiar contraseña</button></div>' +
+      htmlCaptcha() + '<button class="btn primary" data-act="pw-guardar">Cambiar contraseña</button></div>' +
       '<h2>Borrar mi cuenta</h2><div class="card stack"><p class="small" style="margin:0">Se borran tu cuenta y <b>todos tus grupos</b> con sus alumnos, asistencias y calificaciones, y los accesos de tus suplentes. <b>No se puede deshacer.</b> Si quieres conservar algo, descarga antes tus calificaciones en Excel.</p>' +
       '<button class="btn danger" data-act="cuenta-borrar">Borrar mi cuenta</button></div>';
   }
@@ -1623,7 +1679,9 @@
     },
     'auth-modo': function (el) { var inp = document.querySelector('#auth-form [name=correo], #auth-form [name=usuario]'); if (inp && inp.value) S.authCorreo = inp.value.trim(); S.auth = el.dataset.v; if (S.auth !== 'nueva' && history.replaceState) history.replaceState(null, '', urlApp()); render(); },
     'auth-reenviar': function (el) {
-      busy(el, sb.auth.resend({ type: 'signup', email: S.authCorreo, options: { emailRedirectTo: urlApp() } }).then(authOk), 'Correo reenviado');
+      busy(el, tokenCaptcha().then(function (cap) {
+        return sb.auth.resend({ type: 'signup', email: S.authCorreo, options: { emailRedirectTo: urlApp(), captchaToken: cap } });
+      }).then(authOk), 'Correo reenviado').catch(function () { /* el aviso ya se mostró */ }).then(renovarCaptcha);
     },
     'cerrar-modal': closeModal,
     mas: function (el) {
@@ -1828,11 +1886,11 @@
       if (n !== n2) return toast('Las contraseñas nuevas no coinciden', true);
       if (n.length < 8 || !/[A-Za-z]/.test(n) || !/\d/.test(n)) return toast('La nueva debe tener al menos 8 caracteres, con letras y números', true);
       // Se confirma la actual volviendo a entrar; luego se cambia en Supabase Auth.
-      var p = sb.auth.signInWithPassword({ email: correoPropio(), password: a }).then(function (r) {
+      var p = tokenCaptcha().then(function (cap) { return sb.auth.signInWithPassword({ email: correoPropio(), password: a, options: { captchaToken: cap } }); }).then(function (r) {
         if (r.error) throw /invalid/i.test(r.error.message) ? new Error('La contraseña actual no es correcta') : errorAuth(r.error);
         return sb.auth.updateUser({ password: n }).then(authOk);
       });
-      busy(el, p, 'Contraseña cambiada').then(function () { S.mas = null; render(); });
+      busy(el, p, 'Contraseña cambiada').then(function () { S.mas = null; render(); }, renovarCaptcha);
     },
     'cuenta-guardar': function (el) {
       var nombre = nombreLimpio(document.getElementById('cta-nombre').value), tel = celularValido(document.getElementById('cta-telefono').value);

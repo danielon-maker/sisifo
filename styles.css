@@ -158,3 +158,6 @@ tr.clickable { cursor: pointer; }
 .solo-lectura .sticky-actions, .solo-lectura [data-act="pegar-abrir"], .solo-lectura .btn.danger,
 .solo-lectura [data-act$="-todos"], .solo-lectura [data-act="asis-sinclase"], .solo-lectura [data-act="asis-quitar-sinclase"], .solo-lectura .hint-editar { display: none !important; }
 .solo-lectura button.state:disabled { opacity: 1; cursor: default; }
+/* CAPTCHA (Cloudflare Turnstile): solo ocupa espacio si le pide algo a la persona */
+.captcha { display: flex; justify-content: center; }
+.captcha:empty { display: none; }
