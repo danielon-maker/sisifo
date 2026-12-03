@@ -156,24 +156,43 @@
 
   // ===================== API =====================
   /** Token vigente de la sesión (supabase-js lo renueva solo antes de que caduque). */
+  /** Si la sesión venció y no hay buena señal, Supabase reintenta renovarla hasta ~30 s: aquí se espera menos. */
+  function sesionConLimite(ms) {
+    return Promise.race([sb.auth.getSession(), new Promise(function (ok) { setTimeout(function () { ok({ data: { session: null }, error: errorRed(), tarde: true }); }, ms); })]);
+  }
   function tokenActual() {
     if (!sb) return Promise.resolve(null);
-    return sb.auth.getSession().then(function (r) { var s = r.data && r.data.session; S.token = s ? s.access_token : null; return S.token; });
+    return sesionConLimite(10000).then(function (r) {
+      var s = r.data && r.data.session;
+      if (!s && r.error && esErrorRed(r.error)) { var e = new Error('Sin conexión con el servidor'); e.red = true; throw e; }
+      S.token = s ? s.access_token : null;
+      if (S.token) S.modoLocal = false;
+      return S.token;
+    });
+  }
+
+  function errorRed() { var e = new Error('Sin conexión con el servidor'); e.red = true; return e; }
+  /** Llama a la API. Los errores traen .red (sin conexión), .auth (hay que volver a entrar) o .choque. */
+  function apiCruda(action, payload, extra, ms) {
+    if (!CFG.API_URL || CFG.API_URL.indexOf('http') !== 0) return Promise.reject(new Error('Falta configurar API_URL en config.js'));
+    if (navigator.onLine === false) return Promise.reject(errorRed());
+    return tokenActual().then(function (token) {
+      var body = Object.assign({ action: action, token: token || '', payload: payload || {} }, extra || {});
+      var ctl = window.AbortController ? new AbortController() : null, t = ctl && ms ? setTimeout(function () { ctl.abort(); }, ms) : null;
+      return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { return r.json(); })
+        .catch(function () { throw errorRed(); })
+        .finally(function () { if (t) clearTimeout(t); });
+    }).then(function (j) {
+      if (!j.ok) { var e = new Error(j.error || 'Error'); e.auth = !!j.auth; e.choque = !!j.choque; throw e; }
+      return j.data;
+    });
   }
 
   function api(action, payload, extra) {
-    if (!CFG.API_URL || CFG.API_URL.indexOf('http') !== 0) return Promise.reject(new Error('Falta configurar API_URL en config.js'));
-    return tokenActual().then(function (token) {
-      var body = Object.assign({ action: action, token: token || '', payload: payload || {} }, extra || {});
-      return fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-        .then(function (r) { return r.json(); })
-        .catch(function () { throw new Error('Sin conexión con el servidor'); });
-    }).then(function (j) {
-      if (!j.ok) {
-        if (j.auth) { cerrarSesion(); render(); }
-        throw new Error(j.error || 'Error');
-      }
-      return j.data;
+    return apiCruda(action, payload, extra).catch(function (e) {
+      if (e.auth) { cerrarSesion(); render(); }
+      throw e;
     });
   }
 
@@ -195,6 +214,12 @@
 
   function loadGroups() {
     return api('listGroups').then(function (g) {
+      DB.set('grupos:' + uidActual(), g).catch(function () {});
+      return g;
+    }, function (e) {
+      if (!esErrorRed(e)) throw e;
+      return DB.get('grupos:' + uidActual()).then(function (g) { if (!g) throw e; return g; });
+    }).then(function (g) {
       S.groups = g; S.groupsLoaded = true;
       var visibles = g.filter(function (x) { return x.activo; });
       if (S.grupoId && !g.some(function (x) { return x.id === S.grupoId; })) S.grupoId = null;
@@ -205,8 +230,17 @@
   function loadGroupData(silent) {
     if (!S.grupoId) return Promise.resolve();
     if (!silent) { S.loading = true; render(); }
-    return api('getGroupData', { grupoId: S.grupoId }).then(function (d) {
-      S.data = d;
+    var gid = S.grupoId;
+    return api('getGroupData', { grupoId: gid }).then(function (d) {
+      DB.set(claveGrupo(gid), d).catch(function () {});
+      return d;
+    }, function (e) {
+      if (!esErrorRed(e)) throw e;
+      Q.sinRed = true;
+      return DB.get(claveGrupo(gid)).then(function (d) { if (!d) throw new Error('Sin conexión, y este grupo todavía no se ha abierto en este celular'); return d; });
+    }).then(function (d) {
+      if (gid !== S.grupoId) return;
+      S.data = aplicarCola(d, gid);
       if (!S.periodoId || !d.periodos.some(function (p) { return p.id === S.periodoId; })) {
         var iniciados = d.periodos.filter(function (x) { return x.inicio <= today(); });
         var p = periodoDeFecha(today()) || iniciados[iniciados.length - 1] || d.periodos[0];
@@ -220,10 +254,254 @@
 
   function refresh() { return loadGroupData(true); }
 
+  // ===================== Sin conexión: datos en el celular y cola de envíos =====================
+  // Lo que se captura (asistencia, trabajos, exámenes, disciplina y otros conceptos) se guarda primero en el
+  // celular (IndexedDB) y se aplica en pantalla; luego se manda al servidor en orden. Si no hay señal, se queda
+  // en la cola —aunque cierren la app o apaguen el celular— y se sube sola al volver la conexión.
+  // Cada envío lleva un idEnvio (si llega dos veces, la API no lo repite), la hora de captura y "leidoEn"
+  // (cuándo se cargaron los datos), para que la API avise si alguien más cambió lo mismo después (choque).
+  var DB = (function () {
+    var abierta = null;
+    function db() {
+      if (!abierta) abierta = new Promise(function (ok, mal) {
+        if (!window.indexedDB) return mal(new Error('Este navegador no permite guardar datos'));
+        var r = indexedDB.open('sisifo', 1);
+        r.onupgradeneeded = function () {
+          var d = r.result;
+          if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+          if (!d.objectStoreNames.contains('cola')) d.createObjectStore('cola', { keyPath: 'id' });
+        };
+        r.onsuccess = function () { ok(r.result); };
+        r.onerror = function () { abierta = null; mal(r.error); };
+      });
+      return abierta;
+    }
+    function op(almacen, modo, f) {
+      return db().then(function (d) {
+        return new Promise(function (ok, mal) {
+          var t = d.transaction(almacen, modo), res;
+          var q = f(t.objectStore(almacen));
+          if (q) q.onsuccess = function () { res = q.result; };
+          t.oncomplete = function () { ok(res); };
+          t.onerror = t.onabort = function () { mal(t.error || new Error('No se pudo guardar en el celular')); };
+        });
+      });
+    }
+    return {
+      get: function (k) { return op('kv', 'readonly', function (s) { return s.get(k); }).catch(function () { return undefined; }); },
+      set: function (k, v) { return op('kv', 'readwrite', function (s) { s.put(v, k); }); },
+      cola: function () { return op('cola', 'readonly', function (s) { return s.getAll(); }).catch(function () { return []; }); },
+      poner: function (it) { return op('cola', 'readwrite', function (s) { s.put(it); }); },
+      quitar: function (id) { return op('cola', 'readwrite', function (s) { s.delete(id); }).catch(function () {}); }
+    };
+  })();
+
+  var Q = { items: [], seq: 0, corriendo: null, otraVez: false, sinRed: false, sinSesion: false, cargada: false, sinDisco: false, refrescar: {} };
+
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var b = new Uint8Array(16); crypto.getRandomValues(b); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    var h = Array.prototype.map.call(b, function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  function uidActual() { return S.user ? (S.user.id || S.user.correo || S.user.usuario) : null; }
+  function claveGrupo(gid) { return 'grupo:' + uidActual() + ':' + gid; }
+  function esErrorRed(e) { return !!e && (e.red === true || /failed to fetch|networkerror|network request|load failed|retryable/i.test((e.name || '') + ' ' + (e.message || ''))); }
+  function misItems(gid) { var u = uidActual(); return Q.items.filter(function (x) { return x.uid === u && (!gid || x.grupoId === gid); }); }
+
+  /** Cómo se ve en pantalla cada cambio antes de llegar al servidor (y se vuelve a aplicar sobre datos nuevos). */
+  var LOCAL = {
+    saveAttendance: function (d, p) {
+      d.asistencia = d.asistencia.filter(function (r) { return r[0] !== p.fecha; }).concat(p.registros.map(function (r) { return [p.fecha, r.alumnoId, r.estado]; }));
+      d.diasSinClase = d.diasSinClase.filter(function (x) { return x.fecha !== p.fecha; });
+    },
+    setDaySinClase: function (d, p) {
+      d.diasSinClase = d.diasSinClase.filter(function (x) { return x.fecha !== p.fecha; });
+      if (p.motivo) {
+        d.diasSinClase.push({ fecha: p.fecha, motivo: p.motivo });
+        d.asistencia = d.asistencia.filter(function (r) { return r[0] !== p.fecha; });
+      }
+    },
+    saveActivity: function (d, p) {
+      var a = p.actividad;
+      d.actividades = d.actividades.filter(function (x) { return x.id !== a.id; }).concat([{ id: a.id, campo: a.campo, fecha: a.fecha, titulo: a.titulo }]);
+      if (p.registros) d.entregas = d.entregas.filter(function (r) { return r[0] !== a.id; }).concat(p.registros.map(function (r) { return [a.id, r.alumnoId, r.valor]; }));
+    },
+    deleteActivity: function (d, p) {
+      d.actividades = d.actividades.filter(function (x) { return x.id !== p.actividadId; });
+      d.entregas = d.entregas.filter(function (r) { return r[0] !== p.actividadId; });
+    },
+    saveExam: function (d, p, it) {
+      var x = p.examen, per = x.tipo === 'diagnostico' ? '' : x.periodoId;
+      var ex = d.examenes.filter(function (e) { return e.tipo === x.tipo && e.campo === x.campo && (e.periodoId || '') === per; })[0];
+      if (!ex) { ex = { id: 'local-' + it.id, tipo: x.tipo, periodoId: per, campo: x.campo, reactivos: x.reactivos }; d.examenes.push(ex); }
+      ex.reactivos = x.reactivos;
+      d.resultados = d.resultados.filter(function (r) { return r[0] !== ex.id; }).concat(p.resultados.map(function (r) { return [ex.id, r.alumnoId, r.aciertos]; }));
+    },
+    deleteExam: function (d, p) {
+      d.examenes = d.examenes.filter(function (e) { return e.id !== p.examenId; });
+      d.resultados = d.resultados.filter(function (r) { return r[0] !== p.examenId; });
+    },
+    saveDisciplina: function (d, p) {
+      d.disciplina = d.disciplina.filter(function (r) { return r[0] !== p.periodoId; })
+        .concat(p.registros.filter(function (r) { return r.puntos != null; }).map(function (r) { return [p.periodoId, r.alumnoId, r.puntos]; }));
+    },
+    savePuntos: function (d, p) {
+      var m = p.materia || '';
+      d.puntos = d.puntos.filter(function (r) { return !(r[0] === p.periodoId && r[1] === p.concepto && (r[2] || '') === m); })
+        .concat(p.registros.filter(function (r) { return r.valor != null; }).map(function (r) { return [p.periodoId, p.concepto, m, r.alumnoId, r.valor]; }));
+    }
+  };
+  function aplicarCola(d, gid) {
+    misItems(gid).forEach(function (it) { try { LOCAL[it.accion](d, it.payload, it); } catch (e) { /* un cambio que ya no aplica no rompe la pantalla */ } });
+    return d;
+  }
+
+  function cargarCola() {
+    if (Q.cargada) return Promise.resolve();
+    return DB.cola().then(function (l) {
+      var ya = {}; Q.items.forEach(function (x) { ya[x.id] = 1; });
+      Q.items = Q.items.concat((l || []).filter(function (x) { return !ya[x.id]; })).sort(function (a, b) { return a.n - b.n; });
+      Q.cargada = true;
+    });
+  }
+  function persistir(it) {
+    return DB.poner(it).catch(function () {
+      if (!Q.sinDisco) { Q.sinDisco = true; toast('Este navegador no deja guardar en el celular: no cierres la app hasta que se suban tus cambios', true); }
+    });
+  }
+  function sacarDeCola(it) { Q.items = Q.items.filter(function (x) { return x !== it; }); return DB.quitar(it.id); }
+
+  /**
+   * Guarda una captura: la aplica en pantalla, la deja en la cola del celular y trata de subirla.
+   * Si hay otra pendiente del mismo conjunto (el mismo día, la misma actividad…), la nueva la reemplaza.
+   */
+  function guardarCaptura(btn, accion, payload, clave, desc, okMsg) {
+    payload.leidoEn = S.data && S.data.leidoEn;
+    var it = { id: uuid(), n: Date.now() * 1000 + (Q.seq++ % 1000), uid: uidActual(), grupoId: payload.grupoId, accion: accion, payload: payload, clave: clave, desc: desc, capturadoEn: new Date().toISOString(), estado: 'pendiente' };
+    misItems().filter(function (x) { return x.clave === clave && x !== Q.enVuelo; }).forEach(sacarDeCola);
+    LOCAL[accion](S.data, payload, it);
+    Q.items.push(it);
+    // La pantalla sigue de inmediato; el aviso llega cuando se sabe si subió
+    return persistir(it).then(function () {
+      pintarCola();
+      enviarCola().then(function () {
+        // Si la cola ya estaba en marcha, puede que esta captura haya quedado para la siguiente vuelta
+        if (Q.items.indexOf(it) >= 0 && it.estado === 'pendiente' && !Q.sinRed && !Q.sinSesion) return enviarCola();
+      }).then(function () {
+        if (Q.items.indexOf(it) < 0) toast(okMsg);
+        else if (it.estado === 'pendiente') toast(Q.sinSesion ? 'Guardado en este celular. Vuelve a entrar para subirlo' : 'Sin conexión: quedó guardado en este celular y se subirá solo');
+        else { toast(it.estado === 'choque' ? 'Alguien más cambió esto. Revisa los cambios por subir' : it.error, true); abrirCola(); }
+      });
+    });
+  }
+
+  /** Manda la cola en orden, uno por uno. Se detiene si no hay red o si hay que volver a entrar. */
+  function enviarCola() {
+    if (Q.corriendo) { Q.otraVez = true; return Q.corriendo; }
+    if (!uidActual()) return Promise.resolve();
+    Q.sinSesion = false;
+    var siguiente = function () {
+      var it = misItems().filter(function (x) { return x.estado === 'pendiente'; })[0];
+      if (!it) return Promise.resolve();
+      Q.enVuelo = it;
+      return apiCruda(it.accion, it.payload, { idEnvio: it.id, capturadoEn: it.capturadoEn }, 25000).then(function () {
+        Q.enVuelo = null; Q.sinRed = false; Q.refrescar[it.grupoId] = true;
+        return sacarDeCola(it).then(function () { pintarCola(); return siguiente(); });
+      }, function (e) {
+        Q.enVuelo = null;
+        if (esErrorRed(e)) { Q.sinRed = true; return; }
+        if (e.auth) { Q.sinSesion = true; return; }
+        Q.sinRed = false;
+        it.estado = e.choque ? 'choque' : 'error'; it.error = e.message;
+        return persistir(it).then(siguiente);
+      });
+    };
+    Q.corriendo = siguiente().then(function () {
+      Q.corriendo = null; pintarCola();
+      if (Q.otraVez) { Q.otraVez = false; if (!Q.sinRed && !Q.sinSesion) return enviarCola(); }
+      despuesDeEnviar();
+    }, function () { Q.corriendo = null; pintarCola(); });
+    return Q.corriendo;
+  }
+
+  /** Cuando ya se subió todo lo del grupo abierto, se recargan sus datos (ids del servidor, cambios de otros). */
+  function despuesDeEnviar() {
+    var g = S.grupoId;
+    if (!g || !Q.refrescar[g] || misItems(g).some(function (x) { return x.estado === 'pendiente'; })) return;
+    if (S.dirty || S.loading) return;   // se hace en el siguiente render sin cambios a medias
+    Q.refrescar[g] = false;
+    refresh();
+  }
+
+  function estadoCola() {
+    var l = misItems();
+    return { pend: l.filter(function (x) { return x.estado === 'pendiente'; }).length, malos: l.filter(function (x) { return x.estado !== 'pendiente'; }).length, total: l.length };
+  }
+  function htmlCola() {
+    var e = estadoCola(), cls, txt;
+    if (e.malos) { cls = 'mal'; txt = '⚠️ ' + (e.malos === 1 ? 'Un cambio necesita' : e.malos + ' cambios necesitan') + ' tu revisión'; }
+    else if (e.pend) {
+      cls = 'pend';
+      txt = (Q.sinSesion ? 'Vuelve a entrar para subir ' : Q.sinRed ? 'Sin conexión · ' : 'Subiendo ') + (e.pend === 1 ? '1 cambio' : e.pend + ' cambios') + (Q.sinRed && !Q.sinSesion ? ' por subir' : Q.sinSesion ? '' : '…');
+    } else if (Q.sinRed || S.modoLocal) { cls = 'off'; txt = 'Sin conexión · lo que guardes se sube después'; }
+    else return '<div id="cola-franja" hidden></div>';
+    return '<button id="cola-franja" class="cola-franja ' + cls + '" data-act="cola-ver">' + txt + (e.total ? ' <span>Ver</span>' : '') + '</button>';
+  }
+  /** Actualiza solo la franja (sin volver a pintar la pantalla, para no perder lo que se está escribiendo). */
+  function pintarCola() {
+    var el = document.getElementById('cola-franja');
+    if (el) el.outerHTML = conIconos(htmlCola());
+    var m = document.getElementById('cola-modal');
+    if (m && !document.getElementById('modal').hidden) m.outerHTML = conIconos(htmlModalCola());
+  }
+  function fmtHora(isoStr) { var d = new Date(isoStr); return fmtDate(iso(d)) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function htmlModalCola() {
+    var l = misItems();
+    var html = '<div id="cola-modal"><h3>Cambios por subir</h3>';
+    if (!l.length) return html + '<p class="muted">Todo está subido. 🎉</p><button class="btn block" data-act="cerrar-modal">Cerrar</button></div>';
+    html += '<p class="muted small">Se guardan en este celular y se suben en orden cuando hay conexión. Si borras los datos del navegador o desinstalas la app antes de que se suban, se pierden.</p>';
+    html += '<div class="list">' + l.map(function (it) {
+      var g = S.groups.filter(function (x) { return x.id === it.grupoId; })[0];
+      var est = it.estado === 'choque' ? '<span class="cola-est mal">Choque</span>' : it.estado === 'error' ? '<span class="cola-est mal">No se pudo subir</span>' : '<span class="cola-est pend">Por subir</span>';
+      var acciones = it.estado === 'choque'
+        ? '<div class="row" style="margin-top:8px"><button class="btn primary" data-act="cola-forzar" data-id="' + it.id + '">Reemplazar con lo mío</button><button class="btn" data-act="cola-descartar" data-id="' + it.id + '">Quedarme con lo otro</button></div>'
+        : it.estado === 'error'
+          ? '<div class="row" style="margin-top:8px"><button class="btn" data-act="cola-reintentar" data-id="' + it.id + '">Reintentar</button><button class="btn danger" data-act="cola-descartar" data-id="' + it.id + '">Descartar</button></div>'
+          : '';
+      return '<div class="item cola-item"><div class="name"><b>' + esc(it.desc) + '</b><small>' + (g && S.groups.length > 1 ? esc(g.nombre) + ' · ' : '') + 'Guardado el ' + esc(fmtHora(it.capturadoEn)) + '</small>' +
+        (it.error ? '<div class="small cola-error">' + esc(it.error) + '</div>' : '') + acciones + '</div>' + est + '</div>';
+    }).join('') + '</div>';
+    html += '<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="cola-enviar">Intentar subir ahora</button><button class="btn" data-act="cerrar-modal">Cerrar</button></div></div>';
+    return html;
+  }
+  function abrirCola() { openModal(htmlModalCola()); }
+
+  /** Vuelve a armar los datos del grupo abierto: lo último del servidor guardado en el celular + la cola. */
+  function rehacerDatos() {
+    if (!S.grupoId) return Promise.resolve();
+    return DB.get(claveGrupo(S.grupoId)).then(function (d) {
+      if (!d) return refresh();
+      S.data = aplicarCola(d, S.grupoId); S.asis = null; S.ex.key = null; S.disc.key = null; S.pts.key = null; render();
+    });
+  }
+
+  // Cuándo intentar subir: al volver la conexión, al regresar a la app y cada 30 s si hay pendientes
+  window.addEventListener('online', function () { Q.sinRed = false; enviarCola(); });
+  window.addEventListener('offline', function () { Q.sinRed = true; pintarCola(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && estadoCola().pend) enviarCola(); });
+  setInterval(function () { if (estadoCola().pend && !Q.corriendo) enviarCola(); }, 30000);
+
+  // La app se guarda en el celular (service worker) para abrir sin internet
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* sin modo sin conexión */ }); });
+  }
+
   // ===================== Render principal =====================
   function render() {
     if (S.auth === 'nueva') return renderLogin();
-    if (!S.token || !S.user) return renderLogin();
+    if ((!S.token && !S.modoLocal) || !S.user) return renderLogin();
+    if (S.grupoId && Q.refrescar[S.grupoId] && !S.dirty && !S.loading && !Q.corriendo) setTimeout(despuesDeEnviar, 0);
     if (S.user && !S.user.aceptoAviso) return renderAviso();
     if (!S.groupsLoaded) return renderShell('<div class="loading"><div class="spinner"></div>Cargando tus grupos…</div>', false);
     if (!S.grupoId || S.view === 'grupos') return renderShell(viewGrupos(), false);
@@ -262,7 +540,7 @@
       }).join('') + '</nav>';
     }
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
-    $app.innerHTML = conIconos(top + franja + '<main>' + content + '</main>' + nav);
+    $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + content + '</main>' + nav);
     montarCaptcha();
     $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state').forEach(function (el) { el.disabled = true; });
   }
@@ -308,8 +586,8 @@
     if (location.href.indexOf('#') >= 0 && history.replaceState) history.replaceState(null, '', urlApp());
     return api('me').then(function (u) {
       S.user = u; S.view = primeraVista();
-      return loadGroups();
-    }).then(function () { saveSession(); render(); if (S.grupoId) loadGroupData(); });
+      return cargarCola().then(loadGroups);
+    }).then(function () { saveSession(); render(); if (S.grupoId) loadGroupData(); enviarCola(); });
   }
 
   // ===================== CAPTCHA (Cloudflare Turnstile) =====================
@@ -514,6 +792,10 @@
     var ix = Calc.indexar(S.data), hoy = today(), p = periodo(), activos = alumnosActivos();
     var nombre = S.user && S.user.nombre ? String(S.user.nombre).split(' ')[0] : '';
     var html = '<div class="ini-saludo"><h2>' + (nombre ? 'Hola, ' + esc(nombre) : 'Inicio') + '</h2><span class="muted">' + esc(fmtDate(hoy)) + (periodoDeFecha(hoy) ? ' · ' + esc(periodoDeFecha(hoy).nombre) : '') + '</span></div>';
+    var viejo = misItems()[0];
+    if (viejo && Date.now() - new Date(viejo.capturadoEn).getTime() > 24 * 3600 * 1000) {
+      html += '<div class="banner warn">⚠️ Tienes cambios guardados solo en este celular desde el ' + esc(fmtHora(viejo.capturadoEn)) + '. Conéctate a internet para que se suban; si borras los datos del navegador antes, se pierden. <a href="#" data-act="cola-ver">Ver cambios</a></div>';
+    }
     if (!activos.length) return html + '<div class="banner info">Este grupo todavía no tiene alumnos. Agrégalos en Más → Alumnos.</div>';
 
     // --- Hoy ---
@@ -618,7 +900,7 @@
       '<input type="date" class="grow" value="' + f + '" data-change="asis-fecha" min="' + (S.data.periodos[0] ? S.data.periodos[0].inicio : '') + '" max="' + today() + '">' +
       '<button class="icon-btn" data-act="asis-dia" data-d="1">›</button></div>' +
       '<div class="muted small" style="margin-top:6px">' + esc(fmtDate(f)) + ' · ' + (p ? esc(p.nombre) : 'Fuera de los periodos configurados') +
-      (f > today() || dow === 0 || dow === 6 || !p || sinClase ? '' : A.saved ? ' · <b style="color:var(--ok)">Guardada</b>' : ' · <b style="color:var(--warn)">Sin capturar</b>') + '</div></div>';
+      (f > today() || dow === 0 || dow === 6 || !p || sinClase ? '' : A.saved ? (misItems().some(function (x) { return x.clave === 'dia|' + S.grupoId + '|' + f; }) ? ' · <b style="color:var(--warn)">Guardada en el celular, por subir</b>' : ' · <b style="color:var(--ok)">Guardada</b>') : ' · <b style="color:var(--warn)">Sin capturar</b>') + '</div></div>';
 
     if (f > today()) return html + '<div class="banner warn">Ese día todavía no llega; no se puede pasar lista por adelantado.</div><button class="btn block" data-act="asis-hoy">Ir a hoy</button>';
     if (dow === 0 || dow === 6) return html + '<div class="banner info">Es fin de semana, no hay clases.</div><button class="btn block" data-act="asis-hoy">Ir a hoy</button>';
@@ -1840,6 +2122,8 @@
     'admin-salir': function () { S.mas = null; render(); },
     logout: function () {
       if (!confirmLeave()) return;
+      var pc = estadoCola().total;
+      if (pc && !confirm('Tienes ' + (pc === 1 ? '1 cambio' : pc + ' cambios') + ' sin subir. Se quedan guardados en este celular y se subirán cuando vuelvas a entrar con esta cuenta. ¿Cerrar sesión?')) return;
       var salir = sb ? sb.auth.signOut() : Promise.resolve();
       clearSession(); S.auth = 'entrar'; render();
       salir.catch(function () {});
@@ -1870,6 +2154,19 @@
       if (f > today()) return toast('No puedes pasar lista de días que todavía no llegan', true);
       ensureAsis(f); render();
     },
+    'cola-ver': function () { abrirCola(); },
+    'cola-enviar': function () { Q.sinRed = false; Q.items.forEach(function (x) { if (x.estado === 'error') x.estado = 'pendiente'; }); pintarCola(); enviarCola().then(function () { if (Q.sinRed) toast('Todavía no hay conexión', true); pintarCola(); }); },
+    'cola-reintentar': function (el) { var it = Q.items.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!it) return; it.estado = 'pendiente'; it.error = null; persistir(it); pintarCola(); enviarCola(); },
+    'cola-forzar': function (el) {
+      var it = Q.items.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!it) return;
+      it.payload.forzar = true; it.estado = 'pendiente'; it.error = null; persistir(it); pintarCola();
+      enviarCola().then(function () { if (Q.items.indexOf(it) < 0) toast('Listo: se guardó lo tuyo'); });
+    },
+    'cola-descartar': function (el) {
+      var it = Q.items.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!it) return;
+      if (!confirm(it.estado === 'choque' ? 'Se queda lo que guardó la otra persona y se descarta lo tuyo. ¿Continuar?' : 'Este cambio no se va a subir y se pierde. ¿Descartarlo?')) return;
+      sacarDeCola(it).then(function () { pintarCola(); if (it.grupoId === S.grupoId) { Q.refrescar[it.grupoId] = false; return navigator.onLine === false ? rehacerDatos() : refresh(); } });
+    },
     'ini-asis': function (el) { S.view = 'asistencia'; ensureAsis(el.dataset.f); render(); window.scrollTo(0, 0); },
     'ini-trab': function (el) { var a = S.data.actividades.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!a) return; S.view = 'trabajos'; S.trab.campo = a.campo; abrirActividad(a); render(); window.scrollTo(0, 0); },
     'ini-examen': function (el) { S.view = 'examenes'; S.ex.tipo = 'trimestral'; S.ex.campo = el.dataset.v; S.ex.key = null; render(); window.scrollTo(0, 0); },
@@ -1884,28 +2181,20 @@
     'asis-guardar': function (el) {
       var A = S.asis;
       var regs = Object.keys(A.estados).map(function (k) { return { alumnoId: k, estado: A.estados[k] }; });
-      busy(el, api('saveAttendance', { grupoId: S.grupoId, fecha: A.fecha, registros: regs }), 'Asistencia guardada').then(function () {
-        S.data.asistencia = S.data.asistencia.filter(function (r) { return r[0] !== A.fecha; }).concat(regs.map(function (r) { return [A.fecha, r.alumnoId, r.estado]; }));
-        S.data.diasSinClase = S.data.diasSinClase.filter(function (d) { return d.fecha !== A.fecha; });
-        A.saved = true; S.dirty = false; render();
-      });
+      guardarCaptura(el, 'saveAttendance', { grupoId: S.grupoId, fecha: A.fecha, registros: regs }, 'dia|' + S.grupoId + '|' + A.fecha, 'Asistencia del ' + fmtDate(A.fecha), 'Asistencia guardada')
+        .then(function () { A.saved = true; S.dirty = false; render(); });
     },
     'asis-sinclase': function () {
       var motivo = prompt('Motivo (ej: CTE, día festivo, suspensión):');
       if (!motivo) return;
       var f = S.asis.fecha;
-      api('setDaySinClase', { grupoId: S.grupoId, fecha: f, motivo: motivo }).then(function () {
-        S.data.diasSinClase = S.data.diasSinClase.filter(function (d) { return d.fecha !== f; }).concat([{ fecha: f, motivo: motivo }]);
-        S.data.asistencia = S.data.asistencia.filter(function (r) { return r[0] !== f; });
-        ensureAsis(f); toast('Día marcado sin clase'); render();
-      }).catch(function (e) { toast(e.message, true); });
+      guardarCaptura(null, 'setDaySinClase', { grupoId: S.grupoId, fecha: f, motivo: motivo }, 'dia|' + S.grupoId + '|' + f, 'Día sin clase: ' + fmtDate(f), 'Día marcado sin clase')
+        .then(function () { ensureAsis(f); render(); });
     },
     'asis-quitar-sinclase': function () {
       var f = S.asis.fecha;
-      api('setDaySinClase', { grupoId: S.grupoId, fecha: f, motivo: null }).then(function () {
-        S.data.diasSinClase = S.data.diasSinClase.filter(function (d) { return d.fecha !== f; });
-        ensureAsis(f); render();
-      }).catch(function (e) { toast(e.message, true); });
+      guardarCaptura(null, 'setDaySinClase', { grupoId: S.grupoId, fecha: f, motivo: null }, 'dia|' + S.grupoId + '|' + f, 'Quitar “sin clase”: ' + fmtDate(f), 'Listo: ese día sí hubo clase')
+        .then(function () { ensureAsis(f); render(); });
     },
 
     // Trabajos
@@ -1922,13 +2211,15 @@
       if (per && (E.fecha < per.inicio || E.fecha > per.fin)) return toast('La fecha debe estar dentro de ' + per.nombre + ' (' + fmtDate(per.inicio) + ' – ' + fmtDate(per.fin) + ')', true);
       if (!fechaEditable(E.fecha)) return toast('Como suplente solo puedes registrar del ' + fmtDate(SUP().desde) + ' al ' + fmtDate(SUP().hasta), true);
       var regs = Object.keys(E.valores).map(function (k) { return { alumnoId: k, valor: E.valores[k] }; });
-      busy(el, api('saveActivity', { grupoId: S.grupoId, actividad: { id: E.id, campo: E.campo, fecha: E.fecha, titulo: E.titulo }, registros: regs }), 'Actividad guardada')
-        .then(function () { S.dirty = false; S.trab.editing = null; return refresh(); });
+      var idAct = E.id || uuid();
+      guardarCaptura(el, 'saveActivity', { grupoId: S.grupoId, actividad: { id: idAct, campo: E.campo, fecha: E.fecha, titulo: E.titulo.trim() }, registros: regs }, 'act|' + idAct, 'Trabajo: ' + E.titulo.trim() + ' (' + campoNombre(E.campo) + ')', 'Actividad guardada')
+        .then(function () { S.dirty = false; S.trab.editing = null; render(); });
     },
     'trab-eliminar': function (el) {
       if (!confirm('¿Eliminar esta actividad y sus entregas?')) return;
-      busy(el, api('deleteActivity', { grupoId: S.grupoId, actividadId: S.trab.editing.id }), 'Actividad eliminada')
-        .then(function () { S.dirty = false; S.trab.editing = null; return refresh(); });
+      var E = S.trab.editing;
+      guardarCaptura(el, 'deleteActivity', { grupoId: S.grupoId, actividadId: E.id }, 'act|' + E.id, 'Eliminar trabajo: ' + E.titulo, 'Actividad eliminada')
+        .then(function () { S.dirty = false; S.trab.editing = null; render(); });
     },
 
     // Exámenes
@@ -1945,13 +2236,22 @@
       var bad = Object.keys(X.valores).filter(function (k) { var v = X.valores[k]; return v !== '' && (Number(v) < 0 || Number(v) > Number(X.reactivos)); });
       if (bad.length) return toast('Hay aciertos mayores que el número de reactivos', true);
       var res = Object.keys(X.valores).map(function (k) { return { alumnoId: k, aciertos: X.valores[k] === '' ? null : Number(X.valores[k]) }; });
-      busy(el, api('saveExam', { grupoId: S.grupoId, examen: { tipo: X.tipo, campo: X.campo, periodoId: S.periodoId, reactivos: Number(X.reactivos) }, resultados: res }), 'Examen guardado')
-        .then(function () { S.dirty = false; X.key = null; return refresh(); });
+      var perEx = X.tipo === 'diagnostico' ? '' : S.periodoId, pEx = periodo();
+      guardarCaptura(el, 'saveExam', { grupoId: S.grupoId, examen: { tipo: X.tipo, campo: X.campo, periodoId: S.periodoId, reactivos: Number(X.reactivos) }, resultados: res },
+        'ex|' + S.grupoId + '|' + X.tipo + '|' + X.campo + '|' + perEx, (X.tipo === 'diagnostico' ? 'Examen diagnóstico' : 'Examen ' + (pEx ? pEx.nombre : '')) + ' · ' + campoNombre(X.campo), 'Examen guardado')
+        .then(function () { S.dirty = false; X.key = null; render(); });
     },
     'ex-eliminar': function (el) {
       var ex = Calc.examenDe(S.data, S.periodoId, S.ex.campo, S.ex.tipo);
       if (!ex || !confirm('¿Eliminar este examen y sus resultados?')) return;
-      busy(el, api('deleteExam', { grupoId: S.grupoId, examenId: ex.id }), 'Examen eliminado').then(function () { S.dirty = false; S.ex.key = null; return refresh(); });
+      var claveEx = 'ex|' + S.grupoId + '|' + ex.tipo + '|' + ex.campo + '|' + (ex.tipo === 'diagnostico' ? '' : (ex.periodoId || ''));
+      var listo = function () { S.dirty = false; S.ex.key = null; render(); };
+      if (String(ex.id).indexOf('local-') === 0) {
+        // Todavía no se había subido: basta con quitarlo de la cola
+        misItems().filter(function (x) { return x.clave === claveEx && x !== Q.enVuelo; }).forEach(sacarDeCola);
+        LOCAL.deleteExam(S.data, { examenId: ex.id }); pintarCola(); toast('Examen eliminado'); return listo();
+      }
+      guardarCaptura(el, 'deleteExam', { grupoId: S.grupoId, examenId: ex.id }, claveEx, 'Eliminar examen · ' + campoNombre(ex.campo), 'Examen eliminado').then(listo);
     },
 
     'pegar-abrir': function (el) { modalPegar(el.dataset.tipo); },
@@ -1968,8 +2268,10 @@
     'pts-guardar': function (el) {
       var k = conceptoPorClave(S.ex.campo.slice(2)), P = S.pts;
       var regs = Object.keys(P.valores).map(function (a) { return { alumnoId: a, valor: P.valores[a] === '' ? null : Number(P.valores[a]) }; });
-      busy(el, api('savePuntos', { grupoId: S.grupoId, periodoId: S.periodoId, concepto: k.clave, materia: k.tipo === 'materia' ? P.materia : '', registros: regs }), k.nombre + ' guardado')
-        .then(function () { S.dirty = false; P.key = null; return refresh(); });
+      var matP = k.tipo === 'materia' ? P.materia : '', pP = periodo();
+      guardarCaptura(el, 'savePuntos', { grupoId: S.grupoId, periodoId: S.periodoId, concepto: k.clave, materia: matP, registros: regs },
+        'pts|' + S.grupoId + '|' + S.periodoId + '|' + k.clave + '|' + matP, k.nombre + (matP ? ' · ' + campoNombre(matP) : '') + ' · ' + (pP ? pP.nombre : ''), k.nombre + ' guardado')
+        .then(function () { S.dirty = false; P.key = null; render(); });
     },
     'ir-concepto': function (el) { if (!confirmLeave()) return; S.view = 'examenes'; S.ex.campo = 'K:' + el.dataset.v; S.pts.key = null; render(); window.scrollTo(0, 0); },
     'ir-disciplina': function () { if (!confirmLeave()) return; S.view = 'examenes'; S.ex.campo = 'DISC'; S.disc.key = null; render(); window.scrollTo(0, 0); },
@@ -1989,8 +2291,9 @@
     'disc-guardar': function (el) {
       var D = S.disc;
       var regs = Object.keys(D.valores).map(function (k) { return { alumnoId: k, puntos: D.valores[k] === '' ? null : Number(D.valores[k]) }; });
-      busy(el, api('saveDisciplina', { grupoId: S.grupoId, periodoId: S.periodoId, registros: regs }), 'Disciplina guardada')
-        .then(function () { S.dirty = false; D.key = null; return refresh(); });
+      var pD = periodo();
+      guardarCaptura(el, 'saveDisciplina', { grupoId: S.grupoId, periodoId: S.periodoId, registros: regs }, 'disc|' + S.grupoId + '|' + S.periodoId, 'Disciplina · ' + (pD ? pD.nombre : ''), 'Disciplina guardada')
+        .then(function () { S.dirty = false; D.key = null; render(); });
     },
 
     // Carga inicial
@@ -2088,6 +2391,7 @@
       if (r === null) return;
       if (r.trim().toUpperCase() !== 'BORRAR') return toast('No se borró: no escribiste BORRAR', true);
       busy(el, api('deleteAccount', { confirmar: 'BORRAR' })).then(function (res) {
+        misItems().forEach(sacarDeCola);
         cerrarSesion(); S.auth = 'entrar'; render();
         toast('Tu cuenta se borró' + (res.grupos ? ' junto con ' + res.grupos + ' grupo(s)' : ''));
       });
@@ -2323,17 +2627,28 @@
       else if (evento === 'SIGNED_OUT' && S.user) { clearSession(); render(); }
     });
     $app.innerHTML = SPLASH;
-    sb.auth.getSession().then(function (r) {
+    // Sin internet se entra con lo guardado en el celular (la sesión se renueva al volver la conexión)
+    var arrancar = function () {
+      return cargarCola().then(loadGroups).then(function () {
+        saveSession(); render(); if (S.grupoId) loadGroupData();
+        enviarCola();
+      });
+    };
+    var inicio = navigator.onLine === false && S.user ? Promise.resolve({ data: { session: null }, error: errorRed() }) : sesionConLimite(S.user ? 6000 : 30000);
+    inicio.then(function (r) {
       var session = r.data && r.data.session;
       if (S.auth === 'nueva') return render();
-      if (!session) { clearSession(); return render(); }
+      if (!session) {
+        if (S.user && ((r.error && esErrorRed(r.error)) || navigator.onLine === false)) { S.modoLocal = true; Q.sinRed = true; return arrancar(); }
+        clearSession(); return render();
+      }
       S.token = session.access_token;
       var vieneDeCorreo = HASH.type === 'signup' || HASH.type === 'email_change' || HASH.type === 'magiclink';
       if (vieneDeCorreo && history.replaceState) history.replaceState(null, '', urlApp());
       if (S.user) render();
-      return api('me').then(function (u) { S.user = u; return loadGroups(); })
+      return api('me').then(function (u) { S.user = u; }, function (e) { if (!(esErrorRed(e) && S.user)) throw e; Q.sinRed = true; })
+        .then(arrancar)
         .then(function () {
-          saveSession(); render(); if (S.grupoId) loadGroupData();
           if (HASH.type === 'signup') toast('¡Listo! Tu correo quedó confirmado');
           if (HASH.type === 'email_change') toast('Tu correo quedó actualizado');
         });

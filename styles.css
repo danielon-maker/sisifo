@@ -310,3 +310,16 @@ tr.clickable { cursor: pointer; }
 .ini-campos small { font-size: var(--fs-xs); color: var(--muted); }
 .bottomnav .lbl-l { display: none; }
 @media (min-width: 1024px) { .bottomnav .lbl-l { display: inline; } .bottomnav .lbl-c { display: none; } }
+
+/* Modo sin conexión: franja de cambios por subir */
+.cola-franja { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; padding: 7px 14px; font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; text-align: center; }
+.cola-franja span { text-decoration: underline; font-weight: 500; }
+.cola-franja.pend { background: var(--warn-bg); color: var(--warn); }
+.cola-franja.mal { background: var(--bad-bg); color: var(--bad); }
+.cola-franja.off { background: var(--brand-2); color: var(--muted); font-weight: 500; }
+.cola-item { align-items: flex-start; }
+.cola-est { font-size: var(--fs-xs); font-weight: 650; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.cola-est.pend { background: var(--warn-bg); color: var(--warn); }
+.cola-est.mal { background: var(--bad-bg); color: var(--bad); }
+.cola-error { color: var(--bad); margin-top: 4px; }
+@media (min-width: 1024px) { body:has(.bottomnav) .cola-franja { margin-left: var(--side-w); width: calc(100% - var(--side-w)); } }
