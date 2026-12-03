@@ -292,7 +292,14 @@
       set: function (k, v) { return op('kv', 'readwrite', function (s) { s.put(v, k); }); },
       cola: function () { return op('cola', 'readonly', function (s) { return s.getAll(); }).catch(function () { return []; }); },
       poner: function (it) { return op('cola', 'readwrite', function (s) { s.put(it); }); },
-      quitar: function (id) { return op('cola', 'readwrite', function (s) { s.delete(id); }).catch(function () {}); }
+      quitar: function (id) { return op('cola', 'readwrite', function (s) { s.delete(id); }).catch(function () {}); },
+      /** Borra las copias guardadas cuyo nombre empieza con alguno de los prefijos. */
+      borrar: function (prefijos) {
+        return op('kv', 'readwrite', function (s) {
+          var q = s.openCursor();
+          q.onsuccess = function () { var c = q.result; if (!c) return; if (prefijos.some(function (p) { return String(c.key).indexOf(p) === 0; })) c.delete(); c.continue(); };
+        }).catch(function () {});
+      }
     };
   })();
 
@@ -2125,6 +2132,8 @@
       var pc = estadoCola().total;
       if (pc && !confirm('Tienes ' + (pc === 1 ? '1 cambio' : pc + ' cambios') + ' sin subir. Se quedan guardados en este celular y se subirán cuando vuelvas a entrar con esta cuenta. ¿Cerrar sesión?')) return;
       var salir = sb ? sb.auth.signOut() : Promise.resolve();
+      // Sin pendientes, no se deja copia de los datos en el dispositivo (por si es una computadora compartida)
+      if (!pc && uidActual()) DB.borrar(['grupo:' + uidActual() + ':', 'grupos:' + uidActual()]);
       clearSession(); S.auth = 'entrar'; render();
       salir.catch(function () {});
     },
