@@ -294,3 +294,19 @@ tr.clickable { cursor: pointer; }
 .segmented { display: inline-flex; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
 .segmented button { border: 0; background: transparent; padding: 8px 14px; border-radius: 8px; font-weight: 500; cursor: pointer; color: var(--muted); min-height: 36px; }
 .segmented button.active { background: var(--card); color: var(--ink); box-shadow: var(--shadow-1); font-weight: 600; }
+
+/* Inicio (panel del grupo) */
+.ini-saludo { margin: 0 0 var(--sp-3); }
+.ini-saludo h2 { margin: 0; }
+.ini-estado { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: var(--fs-sm); font-weight: 650; white-space: nowrap; }
+.ini-estado.ok { background: var(--ok-bg); color: var(--ok); }
+.ini-estado.pend { background: var(--warn-bg); color: var(--warn); }
+.card h4 { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-md); }
+.ini-prom { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
+.ini-prom > div:first-child { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
+.ini-prom > div:first-child .g { font-size: 1.6rem; padding: 4px 12px; align-self: flex-start; }
+.ini-campos { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.ini-campos span { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 70px; }
+.ini-campos small { font-size: var(--fs-xs); color: var(--muted); }
+.bottomnav .lbl-l { display: none; }
+@media (min-width: 1024px) { .bottomnav .lbl-l { display: inline; } .bottomnav .lbl-c { display: none; } }

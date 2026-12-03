@@ -31,7 +31,7 @@
 
   var S = {
     token: null, user: null, groups: [], grupoId: null, data: null, auth: HASH.type === 'recovery' ? 'nueva' : 'entrar', authCorreo: '', esc: null,
-    view: 'asistencia', mas: null, periodoId: null, loading: false, dirty: false,
+    view: 'inicio', mas: null, periodoId: null, loading: false, dirty: false,
     asis: null, trab: { campo: 'LEN', editing: null }, ex: { tipo: 'trimestral', campo: 'LEN', key: null },
     disc: { key: null }, carga: { concepto: 'ASIS', key: null }, cal: { tab: 'TODOS' }, admin: { users: null, sec: null }, pts: { key: null }
   };
@@ -63,13 +63,14 @@
     compartir: '<path d="M12 3v13"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
     documento: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/>',
     correo: '<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    casa: '<path d="m3 10.5 9-7 9 7"/><path d="M5 9v11a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9"/>',
     alerta: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'
   };
   function ico(nombre) {
     return '<svg class="ic-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (TRAZOS[nombre] || '') + '</svg>';
   }
   // Los textos de la app aún usan emojis como marcadores; al pintar se cambian por íconos de línea.
-  var EMOJI_ICONO = [['🧑‍🏫', 'suplente'], ['📋', 'lista'], ['📝', 'lapiz'], ['🧪', 'examen'], ['📊', 'grafica'], ['☰', 'menu'], ['⇄', 'cambiar'],
+  var EMOJI_ICONO = [['🧑‍🏫', 'suplente'], ['🏠', 'casa'], ['📋', 'lista'], ['📝', 'lapiz'], ['🧪', 'examen'], ['📊', 'grafica'], ['☰', 'menu'], ['⇄', 'cambiar'],
     ['⭐', 'estrella'], ['🧾', 'resultados'], ['🗂️', 'carpeta'], ['🏫', 'escuela'], ['📚', 'libro'], ['👧', 'alumnos'], ['📅', 'calendario'],
     ['📥', 'bandeja'], ['👤', 'usuario'], ['🔒', 'candado'], ['🔐', 'escudo'], ['🗑️', 'basura'], ['🔑', 'llave'], ['📤', 'compartir'], ['📄', 'documento'], ['✉️', 'correo'], ['⚠️', 'alerta'], ['⚠', 'alerta']];
   function conIconos(html) {
@@ -134,10 +135,7 @@
     return '<div class="solo-lectura"><div class="banner info small">🔒 Solo puedes ver: ' + (motivo || 'está fuera de tu periodo de suplencia') + ' (' + esc(fmtDate(s.desde)) + ' – ' + esc(fmtDate(s.hasta)) + ').</div>' + html + '</div>';
   }
   var VISTA_PERMISO = { asistencia: 'asistencia', trabajos: 'trabajos', examenes: 'examenes', calificaciones: 'calificaciones', alumno: 'calificaciones' };
-  function primeraVista() {
-    var v = ['asistencia', 'trabajos', 'examenes', 'calificaciones'].filter(function (x) { return puede(VISTA_PERMISO[x]); })[0];
-    return v || 'mas';
-  }
+  function primeraVista() { return 'inicio'; }
 
   function toast(msg, isError) {
     var t = document.getElementById('toast');
@@ -233,6 +231,7 @@
     if (esSup() && VISTA_PERMISO[S.view] && !puede(VISTA_PERMISO[S.view])) S.view = primeraVista();
     var html;
     switch (S.view) {
+      case 'inicio': html = viewInicio(); break;
       case 'asistencia': html = viewAsistencia(); break;
       case 'trabajos': html = viewTrabajos(); break;
       case 'examenes': html = viewExamenes(); break;
@@ -256,7 +255,7 @@
       '</header>';
     var nav = '';
     if (withNav) {
-      var tabs = [['asistencia', '📋', 'Asistencia'], ['trabajos', '📝', 'Trabajos'], ['examenes', '🧪', 'Exámenes'], ['calificaciones', '📊', 'Calificaciones'], ['mas', '☰', 'Más']]
+      var tabs = [['inicio', '🏠', 'Inicio'], ['asistencia', '📋', 'Asistencia'], ['trabajos', '📝', 'Trabajos'], ['examenes', '🧪', 'Exámenes'], ['calificaciones', '📊', '<span class="lbl-l">Calificaciones</span><span class="lbl-c">Calif.</span>'], ['mas', '☰', 'Más']]
         .filter(function (t) { return !VISTA_PERMISO[t[0]] || puede(VISTA_PERMISO[t[0]]); });
       nav = '<nav class="bottomnav" aria-label="Secciones"><div class="marca-nav"><img src="marca/icono-192.png" alt="" width="36" height="36"><span>SÍSIFO</span></div>' + tabs.map(function (t) {
         return '<button data-act="nav" data-v="' + t[0] + '" class="' + (S.view === t[0] ? 'active' : '') + '"><span class="ic">' + t[1] + '</span>' + t[2] + '</button>';
@@ -497,6 +496,97 @@
     if (S.user.rol === 'admin') html += '<div style="margin-top:12px" class="list menu-list"><div class="item" data-act="admin-sin-grupo"><span class="ic">🔐</span><div class="name">Administración (usuarios y grupos)</div><span>›</span></div></div>';
     html += '<div style="margin-top:12px"><button class="btn ghost" data-act="logout">Cerrar sesión</button></div>';
     if (S.mas === 'admin' && S.view === 'grupos') html = viewAdmin(true);
+    return html;
+  }
+
+
+  // ===================== Inicio (panel del grupo) =====================
+  function esHabil(f, ix) { var d = new Date(f + 'T12:00:00').getDay(); return d !== 0 && d !== 6 && !ix.sinClase[f]; }
+  /** Días hábiles (sin fines de semana ni días sin clase) entre dos fechas, inclusive. */
+  function diasHabiles(desde, hasta, ix) {
+    var out = [];
+    for (var f = desde; f <= hasta; f = addDays(f, 1)) if (esHabil(f, ix)) out.push(f);
+    return out;
+  }
+  function plural(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
+
+  function viewInicio() {
+    var ix = Calc.indexar(S.data), hoy = today(), p = periodo(), activos = alumnosActivos();
+    var nombre = S.user && S.user.nombre ? String(S.user.nombre).split(' ')[0] : '';
+    var html = '<div class="ini-saludo"><h2>' + (nombre ? 'Hola, ' + esc(nombre) : 'Inicio') + '</h2><span class="muted">' + esc(fmtDate(hoy)) + (periodoDeFecha(hoy) ? ' · ' + esc(periodoDeFecha(hoy).nombre) : '') + '</span></div>';
+    if (!activos.length) return html + '<div class="banner info">Este grupo todavía no tiene alumnos. Agrégalos en Más → Alumnos.</div>';
+
+    // --- Hoy ---
+    var pHoy = periodoDeFecha(hoy), dow = new Date(hoy + 'T12:00:00').getDay(), hoyHtml;
+    if (dow === 0 || dow === 6) hoyHtml = '<p class="muted">Fin de semana: no hay clases.</p>';
+    else if (!pHoy) hoyHtml = '<p class="muted">Hoy está fuera del ciclo escolar.</p>';
+    else if (ix.sinClase[hoy]) hoyHtml = '<p><b>Día sin clase:</b> ' + esc(ix.sinClase[hoy]) + '</p>';
+    else {
+      var reg = ix.asis[hoy];
+      if (reg && Object.keys(reg).length) {
+        var c = { F: 0, R: 0, J: 0 };
+        activos.forEach(function (a) { if (c[reg[a.id]] != null) c[reg[a.id]]++; });
+        hoyHtml = '<div class="row nowrap"><span class="ini-estado ok">Registrada</span><span class="grow small muted">' +
+          ([c.F ? plural(c.F, 'falta', 'faltas') : '', c.R ? plural(c.R, 'retardo', 'retardos') : '', c.J ? plural(c.J, 'justificada', 'justificadas') : ''].filter(Boolean).join(' · ') || 'Asistieron todos') + '</span>' +
+          (puede('asistencia') ? '<button class="btn ghost" data-act="ini-asis" data-f="' + hoy + '">Ver</button>' : '') + '</div>';
+      } else {
+        hoyHtml = '<div class="row nowrap"><span class="ini-estado pend">Pendiente</span><span class="grow small muted">Asistencia de hoy sin registrar</span>' +
+          (puede('asistencia') ? '<button class="btn primary" data-act="ini-asis" data-f="' + hoy + '">Pasar lista</button>' : '') + '</div>';
+      }
+    }
+    html += '<div class="card"><h3>📋 Hoy</h3>' + hoyHtml + '</div>';
+
+    if (!p) return html + '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
+
+    // --- Pendientes del periodo ---
+    var pend = [];
+    if (puede('asistencia')) {
+      var desde = addDays(hoy, -21); if (desde < p.inicio) desde = p.inicio;
+      var hasta = addDays(hoy, -1); if (hasta > p.fin) hasta = p.fin;
+      var sinLista = desde <= hasta ? diasHabiles(desde, hasta, ix).filter(function (f) { return !ix.asis[f]; }) : [];
+      if (sinLista.length) pend.push('<div class="item clickable" data-act="ini-asis" data-f="' + sinLista[sinLista.length - 1] + '"><span class="ic">📋</span><div class="name"><b>' + plural(sinLista.length, 'día', 'días') + ' sin asistencia</b><small>En las últimas 3 semanas: ' +
+        sinLista.slice(-4).map(fmtDate).map(esc).join(', ') + (sinLista.length > 4 ? '…' : '') + '</small></div><span>›</span></div>');
+    }
+    if (puede('trabajos')) {
+      S.data.actividades.filter(function (a) { return a.fecha >= p.inicio && a.fecha <= p.fin; }).forEach(function (a) {
+        var e = ix.entregas[a.id] || {};
+        var faltan = activos.filter(function (al) { return e[al.id] == null; }).length;
+        if (faltan) pend.push('<div class="item clickable" data-act="ini-trab" data-id="' + a.id + '"><span class="ic">📝</span><div class="name"><b>' + esc(a.titulo) + '</b><small>' + esc(campoNombre(a.campo)) + ' · ' + esc(fmtDate(a.fecha)) + ' · ' + plural(faltan, 'alumno', 'alumnos') + ' sin capturar</small></div><span>›</span></div>');
+      });
+    }
+    if (puede('examenes')) {
+      var sinEx = CAMPOS().filter(function (c) { return !Calc.examenDe(S.data, p.id, c.id, 'trimestral'); });
+      if (sinEx.length) pend.push('<div class="item clickable" data-act="ini-examen" data-v="' + sinEx[0].id + '"><span class="ic">🧪</span><div class="name"><b>Examen de ' + esc(p.nombre) + ': ' + (CAMPOS().length - sinEx.length) + ' de ' + CAMPOS().length + ' materias</b><small>Falta: ' + sinEx.map(function (c) { return esc(c.nombre); }).join(', ') + '</small></div><span>›</span></div>');
+    }
+    html += '<div class="card"><h3>Pendientes · ' + esc(p.nombre) + '</h3>' + (pend.length ? '<div class="list menu-list">' + pend.join('') + '</div>' : '<p class="muted">Todo al día. 🎉</p>') + '</div>';
+
+    // --- Cómo va el grupo ---
+    if (puede('calificaciones')) {
+      var R = Calc.calcular(S.data, p.id), enRiesgo = Calc.riesgo(S.data, p.id);
+      var faltas = R.alumnos.map(function (f) { return { f: f, n: f.asis.posibles - f.asis.asistio }; })
+        .filter(function (x) { return x.n > 0; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 3);
+      html += '<div class="card"><h3>📊 Cómo va el grupo · ' + esc(p.nombre) + '</h3>' +
+        '<div class="ini-prom"><div><span class="muted small">Promedio del grupo</span>' + gradeHtml(R.resumen.PROM.promedio) + '</div>' +
+        '<div class="ini-campos">' + R.campos.map(function (c) { return '<span><small>' + esc(c.nombre) + '</small>' + gradeHtml(R.resumen[c.id].promedio) + '</span>'; }).join('') + '</div></div>' +
+        '<h4>⚠️ Necesitan apoyo (' + enRiesgo.length + ')</h4>' +
+        (enRiesgo.length ? '<div class="list">' + enRiesgo.slice(0, 5).map(function (r) {
+          return '<div class="item clickable" data-act="cal-detalle" data-id="' + r.fila.alumno.id + '"><div class="name">' + esc(r.fila.alumno.nombre) + '<small>' + r.motivos.slice(0, 2).map(function (m) { return esc(m.t); }).join(' · ') + '</small></div>' + gradeHtml(r.fila.promedio) + '<span>›</span></div>';
+        }).join('') + '</div>' + (enRiesgo.length > 5 ? '<p class="small"><a href="#" data-act="ini-riesgo">Ver los ' + enRiesgo.length + '</a></p>' : '') : '<p class="muted small">Ningún alumno en riesgo por ahora.</p>') +
+        '<h4>Más faltas</h4>' +
+        (faltas.length ? '<div class="list">' + faltas.map(function (x) {
+          return '<div class="item clickable" data-act="cal-detalle" data-id="' + x.f.alumno.id + '"><div class="name">' + esc(x.f.alumno.nombre) + '</div><span class="badge">' + plural(x.n, 'falta', 'faltas') + ' de ' + x.f.asis.posibles + '</span><span>›</span></div>';
+        }).join('') + '</div>' : '<p class="muted small">Sin faltas en el periodo.</p>') +
+        '</div>';
+    }
+
+    // --- Cierre del trimestre ---
+    var cierre;
+    if (p.fin < hoy) cierre = esc(p.nombre) + ' terminó el ' + esc(fmtDate(p.fin)) + '.';
+    else {
+      var restan = diasHabiles(hoy > p.inicio ? hoy : p.inicio, p.fin, ix).length;
+      cierre = '<b>' + plural(restan, 'día de clase', 'días de clase') + '</b> para el cierre de ' + esc(p.nombre) + ' (' + esc(fmtDate(p.fin)) + ').';
+    }
+    html += '<div class="card"><h3>📅 Trimestre</h3><p style="margin:0">' + cierre + '</p></div>';
     return html;
   }
 
@@ -1780,6 +1870,10 @@
       if (f > today()) return toast('No puedes pasar lista de días que todavía no llegan', true);
       ensureAsis(f); render();
     },
+    'ini-asis': function (el) { S.view = 'asistencia'; ensureAsis(el.dataset.f); render(); window.scrollTo(0, 0); },
+    'ini-trab': function (el) { var a = S.data.actividades.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!a) return; S.view = 'trabajos'; S.trab.campo = a.campo; abrirActividad(a); render(); window.scrollTo(0, 0); },
+    'ini-examen': function (el) { S.view = 'examenes'; S.ex.tipo = 'trimestral'; S.ex.campo = el.dataset.v; S.ex.key = null; render(); window.scrollTo(0, 0); },
+    'ini-riesgo': function () { S.view = 'calificaciones'; S.cal.tab = 'RIESGO'; render(); window.scrollTo(0, 0); },
     'asis-hoy': function () {
       var f = today();
       while ([0, 6].indexOf(new Date(f + 'T12:00:00').getDay()) >= 0) f = addDays(f, -1);
