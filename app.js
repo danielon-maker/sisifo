@@ -83,6 +83,28 @@
   var ISOTIPO = '<div class="logo logo-iso"><img src="marca/isotipo.webp" alt="Sísifo" width="92" height="60"></div>';
   var SPLASH = '<div class="splash">' + LOGO.replace('logo logo-completo', 'logo-completo') + '<div class="spinner" role="status" aria-label="Cargando"></div></div>';
 
+  // ===================== App nativa (Android / iPhone con Capacitor) =====================
+  // Dentro de la app de las tiendas, Capacitor inyecta window.Capacitor con sus complementos nativos.
+  var NATIVO = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  function nativo(nombre) { return NATIVO && window.Capacitor.Plugins ? window.Capacitor.Plugins[nombre] || null : null; }
+  if (NATIVO) document.documentElement.classList.add('nativo');
+  function blobABase64(blob) {
+    return new Promise(function (ok, mal) {
+      var r = new FileReader();
+      r.onload = function () { ok(String(r.result).split(',')[1]); };
+      r.onerror = function () { mal(new Error('No se pudo preparar el archivo')); };
+      r.readAsDataURL(blob);
+    });
+  }
+  /** En la app nativa no hay descargas: el archivo se guarda en la caché y se abre el menú de compartir. */
+  function compartirArchivoNativo(base64, nombre, titulo) {
+    var FS = nativo('Filesystem'), SH = nativo('Share');
+    if (!FS || !SH) return Promise.reject(new Error('Esta versión de la app no puede compartir archivos'));
+    return FS.writeFile({ path: nombre, data: base64, directory: 'CACHE' }).then(function (r) {
+      return SH.share({ title: titulo || nombre, files: [r.uri], dialogTitle: 'Compartir o guardar' });
+    }).catch(function (e) { if (!/cancel/i.test((e && e.message) || '')) throw e; });
+  }
+
   // ===================== Apariencia: automático, claro u oscuro =====================
   function temaGuardado() { try { return localStorage.getItem('sisifo_tema') || 'auto'; } catch (e) { return 'auto'; } }
   function temaEfectivo() {
@@ -96,6 +118,15 @@
     var meta = document.querySelector('meta[name=theme-color]');
     if (meta) meta.setAttribute('content', temaEfectivo() === 'oscuro' ? '#0A1A23' : '#123B50');
     if (window.Graficas) Graficas.usarTema(temaEfectivo());
+    // Íconos de las barras del sistema: la de arriba siempre va sobre la barra oscura de la app;
+    // la de abajo depende del tema (fondo claro → íconos oscuros)
+    var barras = nativo('SystemBars');
+    if (barras) {
+      try {
+        barras.setStyle({ style: 'DARK', bar: 'StatusBar' });
+        barras.setStyle({ style: temaEfectivo() === 'oscuro' ? 'DARK' : 'LIGHT', bar: 'NavigationBar' });
+      } catch (e) { /* versión sin SystemBars */ }
+    }
   }
   aplicarTema();
   if (window.matchMedia) {
@@ -500,8 +531,23 @@
   setInterval(function () { if (estadoCola().pend && !Q.corriendo) enviarCola(); }, 30000);
 
   // La app se guarda en el celular (service worker) para abrir sin internet
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  if (!NATIVO && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* sin modo sin conexión */ }); });
+  }
+
+  // Botón "atrás" de Android: cierra ventanas, regresa de pantallas internas y, en Inicio, manda la app al fondo
+  if (nativo('App')) {
+    nativo('App').addListener('backButton', function () {
+      var m = document.getElementById('modal');
+      if (m && !m.hidden) { closeModal(); return; }
+      if (!/(^|\/)(index\.html)?$/.test(location.pathname)) { history.back(); return; }
+      if (S.user && (S.token || S.modoLocal)) {
+        if (S.view === 'alumno' && S.resumen) { actions['resumen-volver'](); return; }
+        if (S.mas) { if (!confirmLeave()) return; S.mas = null; render(); return; }
+        if (S.view !== 'inicio') { if (!confirmLeave()) return; S.view = 'inicio'; render(); window.scrollTo(0, 0); return; }
+      } else if (S.auth && S.auth !== 'entrar') { S.auth = 'entrar'; render(); return; }
+      nativo('App').minimizeApp();
+    });
   }
 
   // ===================== Render principal =====================
@@ -1357,6 +1403,7 @@
       return construirPdf(el, nombreArchivo);
     }).then(function (blob) {
       restaurar();
+      if (NATIVO) return blobABase64(blob).then(function (b64) { return compartirArchivoNativo(b64, nombreArchivo, 'Resumen de ' + a.nombre); });
       var file = null;
       try { file = new File([blob], nombreArchivo, { type: 'application/pdf' }); } catch (e) { /* navegadores viejos */ }
       var url = URL.createObjectURL(blob);
@@ -2116,7 +2163,9 @@
         drows.push(row);
       });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(drows), nombreHoja('DIAGNÓSTICO'));
-      XLSX.writeFile(wb, 'Registro_' + g.nombre.replace(/[^\w]+/g, '_') + '_' + p.nombre.replace(/[^\w]+/g, '_') + '.xlsx');
+      var nombreXlsx = 'Registro_' + g.nombre.replace(/[^\w]+/g, '_') + '_' + p.nombre.replace(/[^\w]+/g, '_') + '.xlsx';
+      if (NATIVO) return compartirArchivoNativo(XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), nombreXlsx, 'Registro ' + g.nombre);
+      XLSX.writeFile(wb, nombreXlsx);
     }).catch(function (e) { toast(e.message, true); });
   }
 
@@ -2151,7 +2200,7 @@
     mas: function (el) {
       if (!confirmLeave()) return;
       if (S.view !== 'mas') S.view = 'mas'; S.mas = el.dataset.v || null; S.matEdit = null; S.elegirFormato = false; S.cuenta = null;
-      if (S.mas === 'aviso') { S.mas = null; window.open('aviso-privacidad.html', '_blank'); return; }
+      if (S.mas === 'aviso') { S.mas = null; if (NATIVO) location.href = 'aviso-privacidad.html'; else window.open('aviso-privacidad.html', '_blank'); return; }
       if (S.mas === 'grupos') { S.mas = null; S.view = 'grupos'; render(); window.scrollTo(0, 0); return; } if (S.mas === 'admin') { S.admin.users = null; S.admin.sec = null; } if (S.mas === 'suplentes') S.sup = null; S.disc.key = null; S.carga.key = null; render(); window.scrollTo(0, 0); },
 
     // Asistencia
