@@ -246,12 +246,14 @@
 
   // La sesión (tokens) la guarda supabase-js; aquí solo el usuario y el último grupo, para arrancar rápido.
   function saveSession() { try { localStorage.setItem(LS_KEY, JSON.stringify({ user: S.user, grupoId: S.grupoId })); } catch (e) { /* sin almacenamiento */ } }
-  function clearSession() { S.groupsLoaded = false; S.token = null; S.user = null; S.data = null; S.grupoId = null; S.dirty = false; S.admin = { users: null, sec: null }; try { localStorage.removeItem(LS_KEY); } catch (e) { /* nada */ } }
+  function clearSession() { S.preGrupos = null; S.preGrupo = null; S.groupsLoaded = false; S.token = null; S.user = null; S.data = null; S.grupoId = null; S.dirty = false; S.admin = { users: null, sec: null }; try { localStorage.removeItem(LS_KEY); } catch (e) { /* nada */ } }
   /** Cierra la sesión en este dispositivo (sin esperar al servidor). */
   function cerrarSesion() { clearSession(); if (sb) sb.auth.signOut({ scope: 'local' }).catch(function () {}); }
 
   function loadGroups() {
-    return api('listGroups').then(function (g) {
+    var pet = S.preGrupos || api('listGroups');
+    S.preGrupos = null;
+    return pet.then(function (g) {
       DB.set('grupos:' + uidActual(), g).catch(function () {});
       return g;
     }, function (e) {
@@ -269,7 +271,9 @@
     if (!S.grupoId) return Promise.resolve();
     if (!silent) { S.loading = true; render(); }
     var gid = S.grupoId;
-    return api('getGroupData', { grupoId: gid }).then(function (d) {
+    var pet = S.preGrupo && S.preGrupo.gid === gid ? S.preGrupo.p : api('getGroupData', { grupoId: gid });
+    S.preGrupo = null;
+    return pet.then(function (d) {
       DB.set(claveGrupo(gid), d).catch(function () {});
       return d;
     }, function (e) {
@@ -278,12 +282,7 @@
       return DB.get(claveGrupo(gid)).then(function (d) { if (!d) throw new Error('Sin conexión, y este grupo todavía no se ha abierto en este celular'); return d; });
     }).then(function (d) {
       if (gid !== S.grupoId) return;
-      S.data = aplicarCola(d, gid);
-      if (!S.periodoId || !d.periodos.some(function (p) { return p.id === S.periodoId; })) {
-        var iniciados = d.periodos.filter(function (x) { return x.inicio <= today(); });
-        var p = periodoDeFecha(today()) || iniciados[iniciados.length - 1] || d.periodos[0];
-        S.periodoId = p ? p.id : null;
-      }
+      ponerDatos(d, gid);
       S.loading = false;
       if (!silent) { S.asis = null; S.ex.key = null; S.disc.key = null; S.carga.key = null; }
       render();
@@ -291,6 +290,33 @@
   }
 
   function refresh() { return loadGroupData(true); }
+
+  function ponerDatos(d, gid) {
+    S.data = aplicarCola(d, gid);
+    if (!S.periodoId || !d.periodos.some(function (p) { return p.id === S.periodoId; })) {
+      var iniciados = d.periodos.filter(function (x) { return x.inicio <= today(); });
+      var p = periodoDeFecha(today()) || iniciados[iniciados.length - 1] || d.periodos[0];
+      S.periodoId = p ? p.id : null;
+    }
+  }
+
+  /**
+   * Al volver a abrir la app con sesión: pide al mismo tiempo los grupos y los datos del último grupo
+   * (antes iban uno tras otro: me → listGroups → getGroupData) y, mientras llegan, enseña la copia
+   * que quedó en el celular. Con red lenta, la maestra ve su grupo al instante en lugar de "Cargando grupo…".
+   */
+  function adelantarArranque() {
+    if (!S.user || !S.token) return;
+    S.preGrupos = api('listGroups'); S.preGrupos.catch(function () {});
+    var gid = S.grupoId;
+    if (!gid) return;
+    S.preGrupo = { gid: gid, p: api('getGroupData', { grupoId: gid }) }; S.preGrupo.p.catch(function () {});
+    cargarCola().then(function () { return DB.get(claveGrupo(gid)); }).then(function (d) {
+      if (!d || S.data || gid !== S.grupoId) return;
+      ponerDatos(d, gid);
+      render();
+    }).catch(function () {});
+  }
 
   // ===================== Sin conexión: datos en el celular y cola de envíos =====================
   // Lo que se captura (asistencia, trabajos, exámenes, disciplina y otros conceptos) se guarda primero en el
@@ -2703,7 +2729,7 @@
     // Sin internet se entra con lo guardado en el celular (la sesión se renueva al volver la conexión)
     var arrancar = function () {
       return cargarCola().then(loadGroups).then(function () {
-        saveSession(); render(); if (S.grupoId) loadGroupData();
+        saveSession(); render(); if (S.grupoId) loadGroupData(!!S.data);
         enviarCola();
       });
     };
@@ -2718,7 +2744,7 @@
       S.token = session.access_token;
       var vieneDeCorreo = HASH.type === 'signup' || HASH.type === 'email_change' || HASH.type === 'magiclink';
       if (vieneDeCorreo && history.replaceState) history.replaceState(null, '', urlApp());
-      if (S.user) render();
+      if (S.user) { adelantarArranque(); render(); }
       return api('me').then(function (u) { S.user = u; }, function (e) { if (!(esErrorRed(e) && S.user)) throw e; Q.sinRed = true; })
         .then(arrancar)
         .then(function () {
