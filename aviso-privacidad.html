@@ -27,8 +27,8 @@
     <p>Este aviso se emite conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares (publicada en el DOF el 20 de marzo de 2025) y explica qué datos personales trata la aplicación <b>Sísifo</b>, para qué y cómo puedes ejercer tus derechos.</p>
 
     <h2>1. Responsable</h2>
-    <p><b>Daniel Espinoza Moreno</b>, persona física, con domicilio para oír y recibir notificaciones en <b>Guadalajara, Jalisco, México</b>, es responsable del tratamiento de los datos personales que se registran en la aplicación.<br>
-    Contacto: <a href="mailto:daniel.morenojobs@gmail.com">daniel.morenojobs@gmail.com</a></p>
+    <p><b>Daniel Espinoza Moreno</b>, persona física, con domicilio para oír y recibir notificaciones en <b>Tierra de Minotauros 232, colonia Terralta, C.P. 44990, San Pedro Tlaquepaque, Jalisco, México</b>, es responsable del tratamiento de los datos personales que se registran en la aplicación.<br>
+    Contacto: <a href="mailto:privacidad@sisifo.mx">privacidad@sisifo.mx</a></p>
 
     <h2>2. Datos personales que se tratan</h2>
     <p><b>De las personas usuarias (docentes, suplentes y administradores):</b></p>
@@ -36,6 +36,7 @@
       <li>Datos de identificación y contacto: nombre completo y correo electrónico (con él se entra a la app); de forma opcional, número de celular, que solo se usa para contactarte sobre tu cuenta. Los suplentes tienen un nombre de usuario en lugar de correo.</li>
       <li>Datos de autenticación: contraseña, que se guarda cifrada (con función hash) y que nadie, ni siquiera el responsable, puede leer.</li>
       <li>Datos laborales: escuela, clave de centro de trabajo (CCT), turno, municipio, grado y grupo a cargo.</li>
+      <li>Datos técnicos: dirección IP, tipo de navegador o dispositivo y la fecha y hora de cada acceso, que los servidores registran de forma automática para proteger las cuentas y resolver fallas.</li>
     </ul>
     <p><b>De las y los alumnos (personas menores de edad):</b></p>
     <ul>
@@ -58,13 +59,13 @@
     <p><b>Suplentes:</b> la docente titular puede dar a un maestro suplente un acceso temporal a su grupo, por las fechas y con los permisos que ella elija. El acceso se apaga solo al terminar la fecha. Lo que el suplente guarda o elimina queda anotado (con su nombre, la fecha y la hora) para que la docente titular lo revise. La persona suplente también debe aceptar este aviso y usar los datos solo con fines escolares.</p>
 
     <h2>5. Dónde se guardan y quién más interviene</h2>
-    <p>La información se almacena en una base de datos privada en Supabase (servidores de Amazon Web Services en Canadá), que también gestiona las cuentas. Los correos de verificación y de recuperación de contraseña se envían a través de Resend. Cada día se hace una copia de respaldo cifrada que se guarda en una cuenta privada de GitHub: sin la clave de cifrado no se puede leer, y cada copia se borra a los 35 días. La página de la aplicación se publica en GitHub Pages, que no guarda datos de alumnos. Para funcionar sin internet, la aplicación guarda en el propio celular o computadora una copia de los datos de tus grupos y los cambios que faltan por subir; esa copia se borra al desinstalar la aplicación o borrar los datos del navegador. Estos proveedores actúan como encargados del servicio tecnológico y no pueden usar los datos para fines propios.</p>
+    <p>La información se almacena en una base de datos privada en Supabase (servidores de Amazon Web Services en Canadá), que también gestiona las cuentas. Los correos de verificación y de recuperación de contraseña se envían a través de Resend. Para evitar cuentas falsas, las pantallas de registro, entrada y recuperación de contraseña usan la verificación de Cloudflare Turnstile, que revisa datos técnicos del navegador sin pedir información personal. Cada día se hace una copia de respaldo cifrada que se guarda en una cuenta privada de GitHub: sin la clave de cifrado no se puede leer, y cada copia se borra a los 35 días (por eso, después de borrar una cuenta, sus datos pueden seguir en esas copias cifradas hasta 35 días). La página de la aplicación se publica en GitHub Pages y la app de Android se distribuye por Google Play; ninguno de los dos guarda datos de alumnos. Para funcionar sin internet, la aplicación guarda en el propio celular o computadora una copia de los datos de tus grupos y los cambios que faltan por subir; esa copia se borra al desinstalar la aplicación o borrar los datos del navegador. Algunos de estos servidores están fuera de México (Canadá y Estados Unidos). Estos proveedores actúan como encargados del servicio tecnológico y no pueden usar los datos para fines propios.</p>
     <p>Los datos <b>no se transfieren</b> a terceros, salvo cuando lo requiera una autoridad competente conforme a la ley.</p>
 
     <h2>6. Medidas de seguridad</h2>
     <ul>
       <li>Acceso solo con correo (o usuario de suplente) y contraseña. Cada docente crea su cuenta y verifica su correo; el administrador puede desactivarla.</li>
-      <li>Contraseñas cifradas, sesiones que caducan y bloqueo temporal por intentos fallidos.</li>
+      <li>Contraseñas cifradas, sesiones que caducan y límites de intentos para evitar ataques.</li>
       <li>Cada docente solo accede a sus propios grupos. Un suplente solo accede al grupo que se le asignó, durante sus fechas y con los permisos que le dio la docente titular.</li>
       <li>La base de datos no está expuesta a internet: solo la propia aplicación puede leerla, y la información viaja cifrada.</li>
     </ul>
@@ -74,8 +75,10 @@
 
     <h2>8. Derechos ARCO y revocación del consentimiento</h2>
     <p>Puedes solicitar el <b>Acceso</b>, <b>Rectificación</b>, <b>Cancelación</b> u <b>Oposición</b> al tratamiento de tus datos, o revocar tu consentimiento. Madres, padres o tutores pueden hacerlo respecto de los datos de sus hijas e hijos.</p>
-    <p>Envía tu solicitud a <a href="mailto:daniel.morenojobs@gmail.com">daniel.morenojobs@gmail.com</a> con: nombre de la persona titular (y, en su caso, de quien la representa), la escuela y el grupo, una descripción clara de lo que solicitas y una copia de una identificación. Recibirás respuesta en un plazo máximo de 20 días hábiles. Si procede, se hará efectiva dentro de los 15 días hábiles siguientes.</p>
-    <p>Las docentes pueden corregir directamente los datos de sus alumnos desde la aplicación, y borrar su cuenta con todos sus grupos desde Más → Mi cuenta.</p>
+    <p>Envía tu solicitud a <a href="mailto:privacidad@sisifo.mx">privacidad@sisifo.mx</a> con: nombre de la persona titular (y, en su caso, de quien la representa), la escuela y el grupo, una descripción clara de lo que solicitas y una copia de una identificación. Recibirás respuesta en un plazo máximo de 20 días hábiles. Si procede, se hará efectiva dentro de los 15 días hábiles siguientes.</p>
+    <p>Las docentes pueden corregir directamente los datos de sus alumnos desde la aplicación.</p>
+    <h3 id="borrar-cuenta">Cómo borrar tu cuenta</h3>
+    <p>Desde la app: entra a <b>Más → Mi cuenta → Borrar mi cuenta</b>. Se borran de inmediato tu cuenta y todos tus grupos con sus alumnos, asistencias y calificaciones, y las cuentas de suplentes de esos grupos. No se puede deshacer (solo quedan en las copias de respaldo cifradas hasta 35 días). Si ya no puedes entrar a la app, escribe a <a href="mailto:privacidad@sisifo.mx">privacidad@sisifo.mx</a> desde el correo de tu cuenta y la borraremos en un máximo de 15 días hábiles.</p>
 
     <h2>9. Cambios a este aviso</h2>
     <p>Cualquier cambio se publicará en esta misma página. Si el cambio es relevante, la aplicación te pedirá aceptarlo de nuevo la próxima vez que entres.</p>
