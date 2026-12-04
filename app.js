@@ -116,17 +116,24 @@
     var t = temaGuardado();
     if (t === 'auto') delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = t;
     var meta = document.querySelector('meta[name=theme-color]');
-    if (meta) meta.setAttribute('content', temaEfectivo() === 'oscuro' ? '#0A1A23' : '#123B50');
+    if (meta) meta.setAttribute('content', temaEfectivo() === 'oscuro' ? '#0A1A23' : '#F7F4ED');
     if (window.Graficas) Graficas.usarTema(temaEfectivo());
-    // Íconos de las barras del sistema: la de arriba siempre va sobre la barra oscura de la app;
-    // la de abajo depende del tema (fondo claro → íconos oscuros)
+    // Íconos de las barras del sistema según el tema (fondo claro → íconos oscuros)
+    ajustarBarras();
+  }
+  var ultimasBarras = '';
+  function ajustarBarras() {
     var barras = nativo('SystemBars');
-    if (barras) {
-      try {
-        barras.setStyle({ style: 'DARK', bar: 'StatusBar' });
-        barras.setStyle({ style: temaEfectivo() === 'oscuro' ? 'DARK' : 'LIGHT', bar: 'NavigationBar' });
-      } catch (e) { /* versión sin SystemBars */ }
-    }
+    if (!barras) return;
+    // Barras de vidrio sobre fondo crema: íconos oscuros en claro, claros en oscuro (en el escritorio no aplica)
+    var oscuro = temaEfectivo() === 'oscuro';
+    var arriba = oscuro ? 'DARK' : 'LIGHT', abajo = arriba;
+    if (arriba + abajo === ultimasBarras) return;
+    ultimasBarras = arriba + abajo;
+    try {
+      barras.setStyle({ style: arriba, bar: 'StatusBar' });
+      barras.setStyle({ style: abajo, bar: 'NavigationBar' });
+    } catch (e) { /* versión sin SystemBars */ }
   }
   aplicarTema();
   if (window.matchMedia) {
@@ -552,6 +559,7 @@
 
   // ===================== Render principal =====================
   function render() {
+    if (NATIVO) setTimeout(ajustarBarras, 0);
     if (S.auth === 'nueva') return renderLogin();
     if ((!S.token && !S.modoLocal) || !S.user) return renderLogin();
     if (S.grupoId && Q.refrescar[S.grupoId] && !S.dirty && !S.loading && !Q.corriendo) setTimeout(despuesDeEnviar, 0);
@@ -588,9 +596,14 @@
     if (withNav) {
       var tabs = [['inicio', '🏠', 'Inicio'], ['asistencia', '📋', 'Asistencia'], ['trabajos', '📝', 'Trabajos'], ['examenes', '🧪', 'Exámenes'], ['calificaciones', '📊', '<span class="lbl-l">Calificaciones</span><span class="lbl-c">Calif.</span>'], ['mas', '☰', 'Más']]
         .filter(function (t) { return !VISTA_PERMISO[t[0]] || puede(VISTA_PERMISO[t[0]]); });
-      nav = '<nav class="bottomnav" aria-label="Secciones"><div class="marca-nav"><img src="marca/icono-192.png" alt="" width="36" height="36"><span>SÍSIFO</span></div>' + tabs.map(function (t) {
-        return '<button data-act="nav" data-v="' + t[0] + '" class="' + (S.view === t[0] ? 'active' : '') + '"><span class="ic">' + t[1] + '</span>' + t[2] + '</button>';
-      }).join('') + '</nav>';
+      var boton = function (t) {
+        return '<button data-act="nav" data-v="' + t[0] + '" class="' + (S.view === t[0] ? 'active' : '') + (t[0] === 'mas' ? ' nav-mas' : '') + '"' +
+          (S.view === t[0] ? ' aria-current="page"' : '') + '><span class="ic">' + t[1] + '</span><span class="nav-lbl">' + t[2] + '</span></button>';
+      };
+      // En el teléfono: cápsula de vidrio con las secciones y, aparte, el botón redondo de Más
+      nav = '<nav class="bottomnav" aria-label="Secciones"><div class="marca-nav"><img src="marca/icono-192.png" alt="" width="36" height="36"><span>SÍSIFO</span></div>' +
+        '<div class="nav-tabs">' + tabs.filter(function (t) { return t[0] !== 'mas'; }).map(boton).join('') + '</div>' +
+        tabs.filter(function (t) { return t[0] === 'mas'; }).map(boton).join('') + '</nav>';
     }
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
     $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + content + '</main>' + nav);
@@ -1391,8 +1404,10 @@
     var el = document.getElementById('resumen-alumno');
     var restaurar = function () { el.classList.remove('pdf-modo'); Graficas.usarTema(temaEfectivo()); render(); };
     Promise.all([
-      cargarScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js', 'jspdf'),
-      cargarScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', 'html2canvas')
+      // Van dentro de la app (vendor/): funcionan sin internet. html2canvas-pro entiende los colores
+      // modernos (color(), color-mix) que Chrome reciente reporta y que html2canvas 1.4 no podía leer.
+      cargarScript('vendor/jspdf.umd.min.js', 'jspdf'),
+      cargarScript('vendor/html2canvas-pro.min.js', 'html2canvas')
     ]).then(function () {
       // El PDF siempre sale en colores claros, aunque la app esté en modo oscuro
       Graficas.usarTema('claro');
