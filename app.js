@@ -594,7 +594,7 @@
       '</header>';
     var nav = '';
     if (withNav) {
-      var tabs = [['inicio', '🏠', 'Inicio'], ['asistencia', '📋', 'Asistencia'], ['trabajos', '📝', 'Trabajos'], ['examenes', '🧪', 'Exámenes'], ['calificaciones', '📊', '<span class="lbl-l">Calificaciones</span><span class="lbl-c">Calif.</span>'], ['mas', '☰', 'Más']]
+      var tabs = [['inicio', '🏠', 'Inicio'], ['asistencia', '📋', '<span class="lbl-l">Asistencia</span><span class="lbl-c">Lista</span>'], ['trabajos', '📝', 'Trabajos'], ['examenes', '🧪', 'Exámenes'], ['calificaciones', '📊', '<span class="lbl-l">Calificaciones</span><span class="lbl-c">Calif.</span>'], ['mas', '☰', 'Más']]
         .filter(function (t) { return !VISTA_PERMISO[t[0]] || puede(VISTA_PERMISO[t[0]]); });
       var boton = function (t) {
         return '<button data-act="nav" data-v="' + t[0] + '" class="' + (S.view === t[0] ? 'active' : '') + (t[0] === 'mas' ? ' nav-mas' : '') + '"' +
