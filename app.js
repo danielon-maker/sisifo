@@ -152,7 +152,7 @@
   var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   function fmtDate(f) { if (!f) return ''; var d = new Date(f + 'T12:00:00'); return DIAS[d.getDay()] + ' ' + d.getDate() + ' ' + MESES[d.getMonth()]; }
   function fmt1(n) { return n == null || isNaN(n) ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
-  function nivel(c) { return c == null ? '' : c < 6.5 ? 'g-bajo' : c < 9 ? 'g-medio' : 'g-alto'; }
+  function nivel(c) { if (c == null) return ''; c = Calc.redondear(c); return c < 6.5 ? 'g-bajo' : c < 9 ? 'g-medio' : 'g-alto'; } // mismo número que se muestra
   function gradeHtml(c) { return '<span class="g ' + nivel(c) + '">' + fmt1(c) + '</span>'; }
   function campoNombre(id) { var c = CAMPOS().filter(function (x) { return x.id === id; })[0]; return c ? c.nombre : ''; }
   function alumnosActivos() { return S.data ? S.data.alumnos.filter(function (a) { return a.activo; }) : []; }
@@ -1297,8 +1297,7 @@
         '<br><span class="muted">Rojo: menos de 6.5 · Amarillo: 6.5 a 8.9 · Verde: 9 o más. Se cambian en Más → Periodos y porcentajes.</span></div>';
     }
 
-    var sinDisc = w.disciplina > 0 ? R.alumnos.filter(function (f) { return f.disc.puntos == null; }).length : 0;
-    if (sinDisc) html += '<div class="banner warn small">' + sinDisc + ' alumnos sin puntos de disciplina en este periodo (cuentan como 0).' + (puede('examenes') ? ' <a href="#" data-act="ir-disciplina">Capturar disciplina</a>' : '') + '</div>';
+    // Disciplina sin capturar ya no baja la calificación: todos empiezan con el máximo.
     R.conceptos.forEach(function (k) {
       if (!k.peso) return;
       var falta = 0;
@@ -1314,8 +1313,8 @@
         R.alumnos.map(function (f) {
           var dp = f.disc.puntos;
           return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(f.alumno.nombre) + '</td>' +
-            CAMPOS().map(function (c) { return '<td>' + gradeHtml(f.campos[c.id].cal) + '</td>'; }).join('') +
-            '<td>' + (dp == null ? '<span class="muted">—</span>' : '<span class="g ' + nivel(dp / f.disc.max * 10) + '">' + dp + '</span>') + '</td><td>' + gradeHtml(f.promedio) + '</td></tr>';
+            CAMPOS().map(function (c) { var x = f.campos[c.id]; return '<td>' + gradeHtml(x.cal) + (x.parcial ? '<sup class="muted" title="Parcial: falta ' + x.faltan.join(', ') + '">*</sup>' : '') + '</td>'; }).join('') +
+            '<td><span class="g ' + nivel(f.disc.efectivos / f.disc.max * 10) + '">' + f.disc.efectivos + '</span></td><td>' + gradeHtml(f.promedio) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     } else {
       var pc = R.porCampo[tab];
@@ -1323,7 +1322,7 @@
         conceptosDe(tab).map(function (k) { return '<th>' + esc(k.nombre.slice(0, 10)) + '<br>de ' + k.max + '</th>'; }).join('') + '<th>Cal.</th></tr></thead><tbody>' +
         R.alumnos.map(function (f) {
           var c = f.campos[tab];
-          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(f.alumno.nombre) + '</td><td>' + (c.examen.aciertos == null ? 'Faltó' : c.examen.aciertos) + '</td><td>' + fmt1(c.trabajos.hechos).replace('.0', '') + '</td><td>' + f.asis.asistio + '</td><td>' + (f.disc.puntos == null ? '—' : f.disc.puntos) + '</td>' +
+          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(f.alumno.nombre) + '</td><td>' + (c.examen.aciertos == null ? 'Faltó' : c.examen.aciertos) + '</td><td>' + fmt1(c.trabajos.hechos).replace('.0', '') + '</td><td>' + f.asis.asistio + '</td><td>' + f.disc.efectivos + '</td>' +
             conceptosDe(tab).map(function (k) { var e = c.extras[k.clave]; return '<td>' + (e.valor == null ? '—' : e.valor) + '</td>'; }).join('') + '<td>' + gradeHtml(c.cal) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
@@ -1383,7 +1382,7 @@
     if (!f) return;
     var w = S.data.grupo.pesos;
     var html = '<div class="row"><h2 class="grow">' + esc(f.alumno.nombre) + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
-      '<p class="muted small">' + esc(R.periodo.nombre) + ' · Asistencias ' + f.asis.asistio + '/' + f.asis.posibles + ' · Disciplina ' + (f.disc.puntos == null ? 'sin capturar' : f.disc.puntos + '/' + f.disc.max) + '</p>';
+      '<p class="muted small">' + esc(R.periodo.nombre) + ' · Asistencias ' + f.asis.asistio + '/' + f.asis.posibles + ' · Disciplina ' + f.disc.efectivos + '/' + f.disc.max + '</p>';
     html += desgloseMaterias(f, R, w);
     openModal(html);
   }
@@ -1391,20 +1390,22 @@
   /** Desglose por materia: cuánto aportó cada parte, en porcentaje (la suma de la columna = calificación × 10). */
   function desgloseMaterias(f, R, w) {
     var pct = function (pts) { return (Math.round(pts * 100) / 10) + '%'; };
-    var fila = function (nombre, peso, detalle, pts) {
-      return '<tr><td class="left">' + nombre + '</td><td>' + detalle + '</td><td><b>' + pct(pts) + '</b> <span class="muted">/ ' + peso + '</span></td></tr>';
+    var fila = function (nombre, pesoEf, detalle, pts) {
+      if (!pesoEf) return '<tr><td class="left muted">' + nombre + '</td><td class="muted">' + detalle + '</td><td class="muted small">Todavía no cuenta</td></tr>';
+      return '<tr><td class="left">' + nombre + '</td><td>' + detalle + '</td><td><b>' + pct(pts) + '</b> <span class="muted">/ ' + (Math.round(pesoEf * 10) / 10) + '%</span></td></tr>';
     };
     var html = '<p class="muted small">Cada parte muestra cuánto porcentaje obtuvo de lo que vale. La suma es la calificación de la materia.</p>';
     CAMPOS().forEach(function (c) {
       var x = f.campos[c.id];
       html += '<div class="card" style="background:#faf9ff"><div class="row"><b class="grow">' + c.nombre + '</b>' + gradeHtml(x.cal) + '</div>';
       if (x.cal == null) { html += '<p class="muted small" style="margin:6px 0 0">Sin examen ni trabajos en este trimestre; no se califica.</p></div>'; return; }
+      if (x.parcial) html += '<p class="muted small" style="margin:6px 0 0">Calificación parcial: todavía no hay ' + x.faltan.join(' ni ') + ' en este trimestre, así que su porcentaje se reparte entre lo que sí hay.</p>';
       html += '<table style="margin-top:6px"><thead><tr><th class="left">Parte</th><th>Obtuvo</th><th>Aporta</th></tr></thead><tbody>' +
-        fila('Examen', pctEf(w.examen, c.id), x.examen.reactivos == null ? 'Sin examen' : x.examen.aciertos == null ? 'Faltó' : x.examen.aciertos + '/' + x.examen.reactivos, x.examen.pts) +
-        fila('Trabajos', pctEf(w.trabajos, c.id), fmt1(x.trabajos.hechos).replace('.0', '') + '/' + x.trabajos.posibles, x.trabajos.pts) +
-        fila('Asistencia', pctEf(w.asistencia, c.id), f.asis.asistio + '/' + f.asis.posibles, x.asistencia.pts) +
-        fila('Disciplina', pctEf(w.disciplina, c.id), f.disc.puntos == null ? '—' : f.disc.puntos + '/' + f.disc.max, x.disciplina.pts) +
-        conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return fila(esc(k.nombre), pctEf(k.peso, c.id), e.valor == null ? '—' : e.valor + '/' + e.max, e.pts); }).join('') +
+        fila('Examen', x.examen.pesoEf, x.examen.reactivos == null ? 'Sin examen' : x.examen.aciertos == null ? 'Faltó' : x.examen.aciertos + '/' + x.examen.reactivos, x.examen.pts) +
+        fila('Trabajos', x.trabajos.pesoEf, x.trabajos.posibles ? fmt1(x.trabajos.hechos).replace('.0', '') + '/' + x.trabajos.posibles : 'Sin trabajos', x.trabajos.pts) +
+        fila('Asistencia', x.asistencia.pesoEf, f.asis.posibles ? f.asis.asistio + '/' + f.asis.posibles : 'Sin lista', x.asistencia.pts) +
+        fila('Disciplina', x.disciplina.pesoEf, f.disc.efectivos + '/' + f.disc.max + (f.disc.puntos == null ? ' (inicial)' : ''), x.disciplina.pts) +
+        conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return fila(esc(k.nombre), e.pesoEf, e.valor == null ? '—' : e.valor + '/' + e.max, e.pts); }).join('') +
         '<tr><td class="left"><b>Total</b></td><td></td><td><b>' + pct(x.cal) + '</b> <span class="muted">/ 100%</span></td></tr>' +
         '</tbody></table></div>';
     });
@@ -1591,7 +1592,7 @@
 
     // Disciplina y conceptos generales
     var gen = Calc.conceptos(S.data).filter(function (k) { return k.tipo === 'general'; });
-    html += '<div class="card stack" style="margin-top:12px"><div class="row"><span class="grow">⭐ Disciplina</span><b>' + (f.disc.puntos == null ? 'sin capturar' : f.disc.puntos + '/' + f.disc.max) + '</b></div>' +
+    html += '<div class="card stack" style="margin-top:12px"><div class="row"><span class="grow">⭐ Disciplina</span><b>' + (f.disc.efectivos + '/' + f.disc.max) + '</b></div>' +
       gen.map(function (k) {
         var c = CAMPOS().filter(function (m) { return Calc.aplicaEn(k, m.id); })[0];
         var e = c ? f.campos[c.id].extras[k.clave] : null;
@@ -1770,10 +1771,10 @@
     }
     var max = S.data.grupo.disciplinaMax;
     return (enExamenes ? '<div style="margin-top:12px"></div>' : '<h2>Disciplina · ' + esc(p.nombre) + '</h2>') +
-      '<div class="banner info small">Disciplina de <b>' + esc(p.nombre) + '</b>: puntos de 0 a ' + max + '. No es una materia aparte: cuenta ' + S.data.grupo.pesos.disciplina + '% dentro de la calificación de <b>cada</b> materia.</div>' +
+      '<div class="banner info small">Disciplina de <b>' + esc(p.nombre) + '</b>: puntos de 0 a ' + max + '. No es una materia aparte: cuenta ' + S.data.grupo.pesos.disciplina + '% dentro de la calificación de <b>cada</b> materia. Todos empiezan con ' + max + '; solo captura a quien le bajes puntos.</div>' +
       '<div class="row" style="margin-bottom:10px"><button class="btn" data-act="disc-todos">Poner ' + max + ' a los vacíos</button><button class="btn" data-act="pegar-abrir" data-tipo="disc">📋 Pegar lista</button></div>' +
       '<div class="list">' + alumnosActivos().map(function (a) {
-        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" max="' + max + '" step="0.5" inputmode="decimal" data-input="disc" data-id="' + a.id + '" value="' + esc(D.valores[a.id]) + '"></div>';
+        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" max="' + max + '" step="0.5" inputmode="decimal" data-input="disc" data-id="' + a.id + '" placeholder="' + max + '" value="' + esc(D.valores[a.id]) + '"></div>';
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="disc-guardar">Guardar disciplina</button></div></div>';
   }
 
@@ -2259,7 +2260,7 @@
           var x = f.campos[c.id];
           rows.push([f.alumno.num, f.alumno.nombre, x.examen.reactivos == null ? '' : x.examen.reactivos, x.examen.aciertos == null ? '' : x.examen.aciertos,
             x.examen.cal == null ? 'Faltó' : r2(x.examen.cal), r2(x.examen.pts), x.trabajos.hechos, r2(x.trabajos.pts), f.asis.asistio, r2(x.asistencia.pts),
-            f.disc.puntos == null ? '' : f.disc.puntos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat([r2(x.cal)]));
+            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat([r2(x.cal)]));
         });
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), nombreHoja(c.nombre));
       });

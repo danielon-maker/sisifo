@@ -95,22 +95,33 @@
       };
     });
 
+    // ¿Qué conceptos extra ya tienen algún dato en el trimestre? Los que no, todavía no cuentan.
+    var extraConDatos = {};
+    Object.keys(ix.puntos).forEach(function (k) { var x = k.split('|'); if (x[0] === p.id) extraConDatos[x[1] + '|' + x[2]] = true; });
+
     var activos = d.alumnos.filter(function (a) { return a.activo; });
     var filas = activos.map(function (al) {
-      var asistio = dias.reduce(function (n, f) { return n + (CUENTA_COMO_ASISTENCIA[(ix.asis[f] || {})[al.id]] ? 1 : 0); }, 0);
-      asistio += Number(cargaAsis[al.id]) || 0;
-      var rAsis = posiblesAsis ? asistio / posiblesAsis : 0;
+      // A cada alumno solo le cuentan los días en que tiene lista (si llegó a mitad del trimestre, los de antes no)
+      // y los días de la libreta solo si tiene su dato.
+      var asistio = 0, posAl = 0;
+      dias.forEach(function (f) { var e = (ix.asis[f] || {})[al.id]; if (e == null) return; posAl++; if (CUENTA_COMO_ASISTENCIA[e]) asistio++; });
+      if (cargaAsis[al.id] != null && cargaAsis[al.id] !== '') { asistio += Number(cargaAsis[al.id]) || 0; posAl += Number(cargaAsis.TOTAL) || 0; }
+      var hayAsis = posAl > 0;
+      var rAsis = hayAsis ? asistio / posAl : 0;
 
+      // Disciplina: todos empiezan con el máximo; lo capturado lo reemplaza.
       var puntos = (ix.disciplina[p.id] || {})[al.id];
-      var rDisc = puntos == null ? 0 : puntos / dmax;
+      var rDisc = (puntos == null ? dmax : puntos) / dmax;
 
       var campos = {};
       var suma = 0, n = 0;
       CAMPOS.forEach(function (c) {
         var pc = porCampo[c.id];
-        var hechos = pc.acts.reduce(function (n, a) { return n + (Number((ix.entregas[a.id] || {})[al.id]) || 0); }, 0);
-        hechos += Number(pc.carga[al.id]) || 0;
-        var rTrab = pc.posibles ? hechos / pc.posibles : 0;
+        // Solo cuentan las actividades que tienen registro de este alumno (las de antes de que llegara, no).
+        var hechos = 0, posT = 0;
+        pc.acts.forEach(function (a) { var v = (ix.entregas[a.id] || {})[al.id]; if (v == null) return; posT++; hechos += Number(v) || 0; });
+        if (pc.carga[al.id] != null && pc.carga[al.id] !== '') { hechos += Number(pc.carga[al.id]) || 0; posT += Number(pc.carga.TOTAL) || 0; }
+        var rTrab = posT ? hechos / posT : 0;
 
         var ex = pc.examen, aciertos = null, rEx = 0;
         if (ex) {
@@ -118,34 +129,48 @@
           if (aciertos == null) aciertos = null;
           rEx = aciertos == null ? 0 : aciertos / ex.reactivos;
         }
-        // Materia sin examen ni trabajos en el periodo: no se califica (no baja el promedio)
-        var sinDatos = !ex && pc.posibles === 0;
-        // Conceptos que no aplican en esta materia: su porcentaje se reparte proporcionalmente en lo demás
-        var denom = 100 - EXTRAS.reduce(function (s, k) { return s + (aplicaEn(k, c.id) ? 0 : k.peso); }, 0);
+        // Materia sin examen ni trabajos (de este alumno) en el periodo: no se califica (no baja el promedio)
+        var hayEx = !!ex, hayTrab = posT > 0;
+        var sinDatos = !hayEx && !hayTrab;
+        // Lo que todavía no tiene datos (examen sin aplicar, sin trabajos, sin lista, concepto sin capturar) y los
+        // conceptos que no aplican en esta materia no cuentan: su porcentaje se reparte proporcionalmente en lo demás.
+        // Si el examen ya se aplicó y el alumno no tiene resultado, sí cuenta como 0 (faltó).
+        var cuenta = { examen: hayEx, trabajos: hayTrab, asistencia: hayAsis, disciplina: true };
+        var extraCuenta = {};
+        EXTRAS.forEach(function (k) { extraCuenta[k.clave] = aplicaEn(k, c.id) && !!extraConDatos[k.clave + '|' + (k.tipo === 'materia' ? c.id : '')]; });
+        var denom = (cuenta.examen ? w.examen : 0) + (cuenta.trabajos ? w.trabajos : 0) + (cuenta.asistencia ? w.asistencia : 0) + w.disciplina +
+          EXTRAS.reduce(function (s, k) { return s + (extraCuenta[k.clave] ? k.peso : 0); }, 0);
         var f = denom > 0 ? 10 / denom : 0;
+        var ef = function (peso, si) { return si ? peso * f * 10 : 0; };
         var extras = {}, sumaExtras = 0;
         EXTRAS.forEach(function (k) {
           if (!aplicaEn(k, c.id)) { extras[k.clave] = null; return; }
           var v = (ix.puntos[p.id + '|' + k.clave + '|' + (k.tipo === 'materia' ? c.id : '')] || {})[al.id];
-          var r = v == null ? 0 : v / k.max;
-          extras[k.clave] = { valor: v == null ? null : v, max: k.max, pts: r * k.peso * f, pesoEf: k.peso * f * 10 };
-          sumaExtras += r * k.peso;
+          var r = v == null ? 0 : v / k.max, si = extraCuenta[k.clave];
+          extras[k.clave] = { valor: v == null ? null : v, max: k.max, pts: si ? r * k.peso * f : 0, pesoEf: ef(k.peso, si) };
+          if (si) sumaExtras += r * k.peso;
         });
-        var cal = sinDatos ? null : (rEx * w.examen + rTrab * w.trabajos + rAsis * w.asistencia + rDisc * w.disciplina + sumaExtras) * f;
+        var cal = sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
+        var faltan = [];
+        if (!cuenta.examen) faltan.push('examen');
+        if (!cuenta.trabajos) faltan.push('trabajos');
+        if (!cuenta.asistencia) faltan.push('asistencia');
         campos[c.id] = {
-          examen: { reactivos: ex ? ex.reactivos : null, aciertos: aciertos, cal: ex && aciertos != null ? aciertos / ex.reactivos * 10 : null, pts: rEx * w.examen * f, pesoEf: w.examen * f * 10 },
-          trabajos: { hechos: hechos, posibles: pc.posibles, pts: rTrab * w.trabajos * f, pesoEf: w.trabajos * f * 10 },
-          asistencia: { pts: rAsis * w.asistencia * f, pesoEf: w.asistencia * f * 10 },
-          disciplina: { pts: rDisc * w.disciplina * f, pesoEf: w.disciplina * f * 10 },
+          examen: { reactivos: ex ? ex.reactivos : null, aciertos: aciertos, cal: ex && aciertos != null ? aciertos / ex.reactivos * 10 : null, pts: cuenta.examen ? rEx * w.examen * f : 0, pesoEf: ef(w.examen, cuenta.examen) },
+          trabajos: { hechos: hechos, posibles: posT, pts: cuenta.trabajos ? rTrab * w.trabajos * f : 0, pesoEf: ef(w.trabajos, cuenta.trabajos) },
+          asistencia: { pts: cuenta.asistencia ? rAsis * w.asistencia * f : 0, pesoEf: ef(w.asistencia, cuenta.asistencia) },
+          disciplina: { pts: rDisc * w.disciplina * f, pesoEf: ef(w.disciplina, true) },
           extras: extras,
+          // parcial: a la calificación todavía le faltan partes (sin examen, sin trabajos o sin lista)
+          parcial: cal != null && faltan.length > 0, faltan: faltan,
           cal: cal
         };
         if (cal != null) { suma += cal; n++; }
       });
       return {
         alumno: al,
-        asis: { asistio: asistio, posibles: posiblesAsis },
-        disc: { puntos: puntos == null ? null : puntos, max: dmax },
+        asis: { asistio: asistio, posibles: posAl },
+        disc: { puntos: puntos == null ? null : puntos, efectivos: puntos == null ? dmax : puntos, max: dmax },
         campos: campos,
         promedio: n ? suma / n : null
       };
@@ -158,6 +183,9 @@
     return { campos: CAMPOS, conceptos: EXTRAS, periodo: p, dias: dias, posiblesAsis: posiblesAsis, porCampo: porCampo, alumnos: filas, resumen: resumen };
   }
 
+  /** Redondeo a un decimal, el mismo que se muestra en pantalla. */
+  function redondear(n) { return Math.round(n * 10 + 1e-9) / 10; }
+
   /** Igual que el Excel: ≤6.49 → "6", 6.5–8.99 → "7-8", ≥9 → "9-10". */
   function distribucion(cals) {
     var r = { bajo: 0, medio: 0, alto: 0, n: 0, promedio: null };
@@ -165,7 +193,8 @@
     cals.forEach(function (c) {
       if (c == null || isNaN(c)) return;
       r.n++; s += c;
-      if (c < 6.5) r.bajo++; else if (c < 9) r.medio++; else r.alto++;
+      var v = redondear(c); // la banda se decide con el mismo número que se muestra (6.46 → 6.5 → "7-8")
+      if (v < 6.5) r.bajo++; else if (v < 9) r.medio++; else r.alto++;
     });
     r.promedio = r.n ? s / r.n : null;
     return r;
@@ -215,8 +244,8 @@
     var out = [];
     R.alumnos.forEach(function (f) {
       var m = [], grave = 0;
-      if (f.promedio != null && f.promedio < UMBRALES.promedio) { m.push({ t: 'Promedio ' + f1(f.promedio), g: true }); grave++; }
-      var bajas = R.campos.filter(function (c) { var v = f.campos[c.id].cal; return v != null && v < UMBRALES.materia; });
+      if (f.promedio != null && redondear(f.promedio) < UMBRALES.promedio) { m.push({ t: 'Promedio ' + f1(f.promedio), g: true }); grave++; }
+      var bajas = R.campos.filter(function (c) { var v = f.campos[c.id].cal; return v != null && redondear(v) < UMBRALES.materia; });
       if (bajas.length) { m.push({ t: 'Menos de 6 en ' + bajas.map(function (c) { return c.nombre; }).join(', '), g: true }); grave++; }
       if (f.asis.posibles >= UMBRALES.diasMinimos && f.asis.asistio / f.asis.posibles < UMBRALES.asistencia) m.push({ t: 'Asistencia ' + Math.round(f.asis.asistio / f.asis.posibles * 100) + '%' });
       var h = 0, pos = 0;
@@ -255,6 +284,6 @@
   }
 
   var api = { riesgo: riesgo, UMBRALES: UMBRALES, campos: campos, conceptos: conceptos, aplicaEn: aplicaEn, resumenAlumno: resumenAlumno, calcular: calcular, distribucion: distribucion, resultadosExamen: resultadosExamen,
-    asistenciasPeriodo: asistenciasPeriodo, indexar: indexar, examenDe: examenDe, periodoDiag: periodoDiag, tieneDiagPropio: tieneDiagPropio };
+    asistenciasPeriodo: asistenciasPeriodo, redondear: redondear, indexar: indexar, examenDe: examenDe, periodoDiag: periodoDiag, tieneDiagPropio: tieneDiagPropio };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(this);
