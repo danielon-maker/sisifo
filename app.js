@@ -32,7 +32,7 @@
   var S = {
     token: null, user: null, groups: [], grupoId: null, data: null, auth: HASH.type === 'recovery' ? 'nueva' : 'entrar', authCorreo: '', esc: null,
     view: 'inicio', mas: null, periodoId: null, loading: false, dirty: false,
-    asis: null, trab: { campo: 'LEN', editing: null }, ex: { tipo: 'trimestral', campo: 'LEN', key: null },
+    asis: null, trab: { campo: 'TODAS', editing: null }, ex: { tipo: 'trimestral', campo: 'TODAS', key: null },
     disc: { key: null }, carga: { concepto: 'ASIS', key: null }, cal: { tab: 'TODOS' }, admin: { users: null, sec: null }, pts: { key: null }
   };
 
@@ -403,7 +403,7 @@
       d.entregas = d.entregas.filter(function (r) { return r[0] !== p.actividadId; });
     },
     saveExam: function (d, p, it) {
-      var x = p.examen, per = x.tipo === 'diagnostico' ? '' : x.periodoId;
+      var x = p.examen, per = x.tipo === 'diagnostico' ? Calc.periodoDiag(d, x.periodoId) : x.periodoId;
       var ex = d.examenes.filter(function (e) { return e.tipo === x.tipo && e.campo === x.campo && (e.periodoId || '') === per; })[0];
       if (!ex) { ex = { id: 'local-' + it.id, tipo: x.tipo, periodoId: per, campo: x.campo, reactivos: x.reactivos }; d.examenes.push(ex); }
       ex.reactivos = x.reactivos;
@@ -880,6 +880,22 @@
   }
   function plural(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
 
+  /** Grupo recién creado: qué hacer primero, en orden, con botón directo a cada pantalla. */
+  function primerosPasos() {
+    var hayAlumnos = alumnosActivos().length > 0, hayPeriodos = S.data.periodos.length > 0;
+    var paso = function (n, hecho, titulo, texto, v, boton) {
+      return '<div class="item"><span class="ic" style="font-weight:700">' + (hecho ? '✓' : n) + '</span><div class="name"><b>' + titulo + '</b><small>' + texto + '</small></div>' +
+        (v ? '<button class="btn' + (hecho ? '' : ' primary') + '" style="flex:none" data-act="mas" data-v="' + v + '">' + boton + '</button>' : '') + '</div>';
+    };
+    return '<div class="card"><h3 style="margin-top:0">Primeros pasos</h3><p class="muted small">Deja listo tu grupo en unos minutos. Puedes cambiar todo después.</p></div>' +
+      '<div class="list">' +
+      paso(1, hayAlumnos, 'Agrega a tus alumnos', 'Pega la lista completa desde Excel, Word o WhatsApp: un alumno por renglón.', 'alumnos', 'Agregar') +
+      paso(2, hayPeriodos, 'Revisa los trimestres', hayPeriodos ? 'Ya están las fechas del calendario SEP. Revisa también los porcentajes de examen, trabajos, asistencia y disciplina.' : 'Aplica el calendario SEP y ajusta los porcentajes de examen, trabajos, asistencia y disciplina.', 'periodos', 'Revisar') +
+      paso(3, false, 'Elige tus materias', 'Ya vienen los cuatro campos formativos; renómbralos u oculta los que no uses.', 'materias', 'Ver') +
+      paso(4, false, '¿Empiezas a mitad del ciclo?', 'Opcional: pasa los totales de asistencia y trabajos que ya tenías en la libreta.', 'carga', 'Pasar totales') +
+      '</div>';
+  }
+
   function viewInicio() {
     var ix = Calc.indexar(S.data), hoy = today(), p = periodo(), activos = alumnosActivos();
     var nombre = S.user && S.user.nombre ? String(S.user.nombre).split(' ')[0] : '';
@@ -888,7 +904,11 @@
     if (viejo && Date.now() - new Date(viejo.capturadoEn).getTime() > 24 * 3600 * 1000) {
       html += '<div class="banner warn">⚠️ Tienes cambios guardados solo en este celular desde el ' + esc(fmtHora(viejo.capturadoEn)) + '. Conéctate a internet para que se suban; si borras los datos del navegador antes, se pierden. <a href="#" data-act="cola-ver">Ver cambios</a></div>';
     }
-    if (!activos.length) return html + '<div class="banner info">Este grupo todavía no tiene alumnos. Agrégalos en Más → Alumnos.</div>';
+    if (!activos.length) return html + primerosPasos();
+
+    // El trimestre elegido arriba no es el de hoy: decirlo, porque las tarjetas de abajo son de ese trimestre.
+    var pAct = periodoDeFecha(hoy);
+    if (p && pAct && p.id !== pAct.id) html += '<div class="banner info small row nowrap"><span class="grow">Estás viendo <b>' + esc(p.nombre) + '</b>. Hoy corre <b>' + esc(pAct.nombre) + '</b>.</span><button class="btn" style="min-height:36px;padding:0 12px;flex:none" data-act="ir-periodo-actual">Ver ' + esc(pAct.nombre) + '</button></div>';
 
     // --- Hoy ---
     var pHoy = periodoDeFecha(hoy), dow = new Date(hoy + 'T12:00:00').getDay(), hoyHtml;
@@ -981,6 +1001,7 @@
   }
 
   function viewAsistencia() {
+    if (!alumnosActivos().length) return primerosPasos();
     if (!S.asis) ensureAsis();
     var A = S.asis, f = A.fecha;
     var sinClase = S.data.diasSinClase.filter(function (d) { return d.fecha === f; })[0];
@@ -1026,8 +1047,8 @@
   }
 
   // ===================== Trabajos =====================
-  function campoChips(sel, act) {
-    return '<div class="chips">' + CAMPOS().map(function (c) {
+  function campoChips(sel, act, conTodas) {
+    return '<div class="chips">' + (conTodas ? '<button class="chip' + (sel === 'TODAS' ? ' active' : '') + '" data-act="' + act + '" data-v="TODAS">Todas</button>' : '') + CAMPOS().map(function (c) {
       return '<button class="chip' + (c.id === sel ? ' active' : '') + '" data-act="' + act + '" data-v="' + c.id + '">' + c.nombre + '</button>';
     }).join('') + '</div>';
   }
@@ -1035,23 +1056,28 @@
   function viewTrabajos() {
     var T = S.trab;
     if (T.editing) return viewActividad();
-    T.campo = campoValido(T.campo);
-    if (!T.campo) return '<div class="banner warn">Este grupo no tiene materias activas. Agrégalas en Más → Materias.</div>';
+    if (!CAMPOS().length) return '<div class="banner warn">Este grupo no tiene materias activas. Agrégalas en Más → Materias.</div>';
+    // Los chips de materia son un filtro; "Todas" muestra el trimestre completo. La materia se elige al crear.
+    if (T.campo !== 'TODAS') T.campo = campoValido(T.campo);
+    var todas = T.campo === 'TODAS';
     var p = periodo();
-    var html = campoChips(T.campo, 'trab-campo');
+    var html = campoChips(T.campo, 'trab-campo', true);
     if (!p) return html + '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
     var ix = Calc.indexar(S.data);
-    var acts = S.data.actividades.filter(function (a) { return a.campo === T.campo && a.fecha >= p.inicio && a.fecha <= p.fin; })
-      .sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; });
+    var visibles = {}; CAMPOS().forEach(function (c) { visibles[c.id] = true; });
+    var acts = S.data.actividades.filter(function (a) { return (todas ? visibles[a.campo] : a.campo === T.campo) && a.fecha >= p.inicio && a.fecha <= p.fin; })
+      .sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
     var n = alumnosActivos().length;
-    var carga = ix.carga[p.id + '|TRAB_' + T.campo];
-    html += '<div class="row" style="margin:12px 0"><div class="grow"><h2 style="margin:0">' + esc(campoNombre(T.campo)) + '</h2><span class="muted small">' + acts.length + ' actividades en ' + esc(p.nombre) +
-      (carga ? ' + ' + carga.TOTAL + ' de la libreta' : '') + '</span></div>' + (periodoEditable(p) ? '<button class="btn primary" data-act="trab-nueva">+ Nueva</button>' : '') + '</div>';
-    if (!acts.length) html += '<div class="banner info">Aún no hay actividades de este campo en el periodo. Toca “+ Nueva” para registrar la primera.</div>';
+    var libreta = todas
+      ? CAMPOS().reduce(function (s, c) { var k = ix.carga[p.id + '|TRAB_' + c.id]; return s + (k ? Number(k.TOTAL) || 0 : 0); }, 0)
+      : Number((ix.carga[p.id + '|TRAB_' + T.campo] || {}).TOTAL) || 0;
+    html += '<div class="row" style="margin:12px 0"><div class="grow"><h2 style="margin:0">' + (todas ? 'Todas las materias' : esc(campoNombre(T.campo))) + '</h2><span class="muted small">' + plural(acts.length, 'actividad', 'actividades') + ' en ' + esc(p.nombre) +
+      (libreta ? ' + ' + libreta + ' de la libreta' : '') + '</span></div>' + (periodoEditable(p) ? '<button class="btn primary" data-act="trab-nueva">+ Nueva</button>' : '') + '</div>';
+    if (!acts.length) html += '<div class="banner info">Aún no hay actividades ' + (todas ? '' : 'de esta materia ') + 'en ' + esc(p.nombre) + '. Toca “+ Nueva” para registrar la primera.</div>';
     html += '<div class="list">' + acts.map(function (a) {
       var e = ix.entregas[a.id] || {};
       var hechos = alumnosActivos().reduce(function (s, al) { return s + (Number(e[al.id]) || 0); }, 0);
-      return '<div class="item clickable" data-act="trab-abrir" data-id="' + a.id + '"><div class="name"><b>' + esc(a.titulo) + '</b><small>' + esc(fmtDate(a.fecha)) + '</small></div><span class="badge">' + fmt1(hechos).replace('.0', '') + '/' + n + '</span><span>›</span></div>';
+      return '<div class="item clickable" data-act="trab-abrir" data-id="' + a.id + '"><div class="name"><b>' + esc(a.titulo) + '</b><small>' + (todas ? esc(campoNombre(a.campo)) + ' · ' : '') + esc(fmtDate(a.fecha)) + '</small></div><span class="badge">' + fmt1(hechos).replace('.0', '') + '/' + n + '</span><span>›</span></div>';
     }).join('') + '</div>';
     return html;
   }
@@ -1063,7 +1089,7 @@
     alumnosActivos().forEach(function (al) { valores[al.id] = a && a.id && e[al.id] != null ? Number(e[al.id]) : 1; });
     var per = periodo(), fDef = today();
     if (per && (fDef < per.inicio || fDef > per.fin)) fDef = per.fin < today() ? per.fin : per.inicio;
-    S.trab.editing = { id: a && a.id, titulo: a ? a.titulo : '', fecha: a ? a.fecha : fDef, fechaOriginal: a ? a.fecha : null, campo: a ? a.campo : S.trab.campo, valores: valores };
+    S.trab.editing = { id: a && a.id, titulo: a ? a.titulo : '', fecha: a ? a.fecha : fDef, fechaOriginal: a ? a.fecha : null, campo: a ? a.campo : (S.trab.campo === 'TODAS' ? '' : S.trab.campo), valores: valores };
     S.dirty = !(a && a.id);
   }
 
@@ -1074,8 +1100,9 @@
     var ro = !!E.fechaOriginal && !fechaEditable(E.fechaOriginal);
     var per = periodo(), fMin = per ? per.inicio : '', fMax = per ? per.fin : '', s = SUP();
     if (s && !s.permisos.fueraPeriodo) { if (s.desde > fMin) fMin = s.desde; if (s.hasta < fMax || !fMax) fMax = s.hasta; }
-    var head = '<div class="row" style="margin-bottom:8px"><button class="btn ghost" data-act="trab-volver">‹ Volver</button><span class="grow"></span><span class="badge">' + esc(campoNombre(E.campo)) + '</span></div>';
-    var html = '<div class="card stack"><label class="field"><span>Nombre de la actividad</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
+    var head = '<div class="row" style="margin-bottom:8px"><button class="btn ghost" data-act="trab-volver">‹ Volver</button></div>';
+    var opciones = (E.campo ? '' : '<option value="" selected disabled>Elige la materia</option>') + CAMPOS().map(function (c) { return '<option value="' + c.id + '"' + (c.id === E.campo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('');
+    var html = '<div class="card stack"><label class="field"><span>Materia</span><select data-input="trab-campo">' + opciones + '</select></label><label class="field"><span>Nombre de la actividad</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
       '<label class="field"><span>Fecha</span><input type="date" data-input="trab-fecha" value="' + E.fecha + '"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '') + '></label></div>' +
       '<p class="muted small hint-editar">Todos inician como “Entregó”. Toca para cambiar: Entregó → No → Medio.</p>' +
       '<div class="row" style="margin-bottom:10px"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span><button class="btn" data-act="trab-todos">Todos entregaron</button></div>' +
@@ -1091,7 +1118,7 @@
   // ===================== Exámenes =====================
   function cargarExamen() {
     var X = S.ex;
-    var key = X.tipo + '|' + X.campo + '|' + (X.tipo === 'diagnostico' ? '' : S.periodoId) + '|' + S.data.examenes.length;
+    var key = X.tipo + '|' + X.campo + '|' + (X.tipo === 'diagnostico' ? Calc.periodoDiag(S.data, S.periodoId) : S.periodoId) + '|' + S.data.examenes.length;
     if (X.key === key) return;
     var ex = Calc.examenDe(S.data, S.periodoId, X.campo, X.tipo);
     var ix = Calc.indexar(S.data);
@@ -1110,15 +1137,16 @@
       if (kk) return chipsExamen(p) + soloVer(!puede('examenes') || !periodoEditable(p), viewPuntos(kk), !puede('examenes') ? 'tu acceso no incluye capturar' : null);
       X.campo = null;
     }
+    if (!CAMPOS().length) return '<div class="banner warn">Este grupo no tiene materias activas. Agrégalas en Más → Materias.</div>';
+    if (X.tipo === 'trimestral' && !p) return chipsExamen(p) + '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
+    if (X.campo === 'TODAS') return chipsExamen(p) + resumenExamenes(p);
     X.campo = campoValido(X.campo);
-    if (!X.campo) return '<div class="banner warn">Este grupo no tiene materias activas. Agrégalas en Más → Materias.</div>';
-    if (X.tipo === 'trimestral' && !p) return '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
     cargarExamen();
     var html = '';
     var r = Number(X.reactivos) || 0;
     var cals = alumnosActivos().map(function (a) { var v = X.valores[a.id]; return v === '' || !r ? null : Number(v) / r * 10; });
     var d = Calc.distribucion(cals);
-    html += '<div class="card" style="margin-top:12px"><div class="row nowrap"><label class="field grow"><span>Número de reactivos (preguntas)</span><input type="number" min="1" inputmode="numeric" data-input="ex-reactivos" value="' + esc(X.reactivos) + '"></label></div>' +
+    html += '<div class="card stack" style="margin-top:12px"><label class="field"><span>Materia</span><select data-change="ex-materia">' + CAMPOS().map(function (c) { return '<option value="' + c.id + '"' + (c.id === X.campo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('') + '</select></label><div class="row nowrap"><label class="field grow"><span>Número de reactivos (preguntas)</span><input type="number" min="1" inputmode="numeric" data-input="ex-reactivos" value="' + esc(X.reactivos) + '"></label></div>' +
       '<div class="row nowrap" style="margin-top:8px"><span class="muted small grow">Promedio del grupo: ' + fmt1(d.promedio) + (X.existe ? '' : ' · <b style="color:var(--warn)">Sin capturar</b>') + '</span>' +
       '<button class="icon-btn info-btn' + (S.ex.info ? ' active' : '') + '" data-act="ex-info" title="Alumnos por calificación" aria-label="Alumnos por calificación">ⓘ</button></div>' +
       (S.ex.info ? '<div class="small" style="margin-top:8px"><div class="stats" style="grid-template-columns:repeat(3,1fr)">' +
@@ -1135,8 +1163,30 @@
     }).join('') + '</div>';
     if (X.existe && puede('eliminar')) html += '<div style="margin-top:14px"><button class="btn danger block" data-act="ex-eliminar">Eliminar este examen</button></div>';
     html += '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="ex-guardar">Guardar examen</button></div></div>';
+    var diagOpc = X.tipo === 'diagnostico' && p && Calc.periodoDiag(S.data, p.id);
+    if (diagOpc) html = '<div class="banner info small" style="margin-top:12px">El diagnóstico de ' + esc(p.nombre) + ' es <b>opcional</b>: aplícalo solo si quieres medir cómo empieza el grupo este trimestre. No cuenta para la calificación. Si no lo capturas, las gráficas usan el diagnóstico de inicio de ciclo.</div>' + html;
     var roEx = !puede('examenes') || (X.tipo === 'diagnostico' ? (esSup() && !SUP().permisos.fueraPeriodo) : !periodoEditable(p));
     return chipsExamen(p) + soloVer(roEx, html, !puede('examenes') ? 'tu acceso no incluye capturar' : X.tipo === 'diagnostico' ? 'el diagnóstico es de inicio de ciclo' : null);
+  }
+
+  /** "Todas": cómo va el examen elegido (diagnóstico o del trimestre) en cada materia; tocar una abre su captura. */
+  function resumenExamenes(p) {
+    var X = S.ex, ix = Calc.indexar(S.data), activos = alumnosActivos(), n = activos.length;
+    var titulo = X.tipo === 'diagnostico' ? (p && Calc.periodoDiag(S.data, p.id) ? 'Diagnóstico ' + esc(p.nombre) + ' (opcional)' : 'Diagnóstico') : 'Examen ' + esc(p.nombre);
+    var hechos = 0;
+    var filas = CAMPOS().map(function (c) {
+      var ex = Calc.examenDe(S.data, p ? p.id : null, c.id, X.tipo);
+      var res = ex ? (ix.resultados[ex.id] || {}) : {}, r = ex ? Number(ex.reactivos) || 0 : 0;
+      var cals = activos.map(function (a) { var v = res[a.id]; return v == null || v === '' || !r ? null : Number(v) / r * 10; });
+      var con = cals.filter(function (v) { return v != null; }).length;
+      if (ex) hechos++;
+      var prom = Calc.distribucion(cals).promedio;
+      return '<div class="item clickable" data-act="ex-campo" data-v="' + c.id + '"><div class="name"><b>' + esc(c.nombre) + '</b><small>' +
+        (ex ? con + ' de ' + n + ' con calificación' : '<span style="color:var(--warn)">Sin capturar</span>') + '</small></div>' +
+        (ex ? gradeHtml(prom) : '') + '<span>›</span></div>';
+    }).join('');
+    return '<div class="row" style="margin:12px 0"><div class="grow"><h2 style="margin:0">' + titulo + '</h2><span class="muted small">' + hechos + ' de ' + CAMPOS().length + ' materias capturadas · promedio del grupo</span></div></div>' +
+      '<div class="list">' + filas + '</div>';
   }
 
   /** Porcentaje efectivo en una materia (si hay conceptos que no aplican ahí, lo demás se escala para sumar 100). */
@@ -1149,17 +1199,23 @@
 
   function conceptoPorClave(c) { return Calc.conceptos(S.data).filter(function (k) { return k.clave === c; })[0]; }
 
+  /** El diagnóstico normal es el de inicio de ciclo; en los demás trimestres es opcional. */
+  function diagEtiqueta(p) {
+    if (!p || !Calc.periodoDiag(S.data, p.id)) return 'Diagnóstico';
+    return (Calc.tieneDiagPropio(S.data, p.id) ? '' : '+ ') + 'Diagnóstico ' + esc(p.nombre);
+  }
+
   /** Fila 1: qué se captura (diagnóstico, examen del trimestre, disciplina, otros conceptos). Fila 2: la materia (solo en exámenes). */
   function chipsExamen(p) {
     var X = S.ex, otro = X.campo === 'DISC' || String(X.campo).indexOf('K:') === 0;
     var chip = function (activo, act, v, texto) { return '<button class="chip' + (activo ? ' active' : '') + '" data-act="' + act + '" data-v="' + v + '">' + texto + '</button>'; };
     return '<div class="chips" style="margin-bottom:8px">' +
-      chip(!otro && X.tipo === 'diagnostico', 'ex-tipo', 'diagnostico', 'Diagnóstico') +
+      chip(!otro && X.tipo === 'diagnostico', 'ex-tipo', 'diagnostico', diagEtiqueta(p)) +
       chip(!otro && X.tipo === 'trimestral', 'ex-tipo', 'trimestral', 'Examen ' + esc(p ? p.nombre : 'trimestral')) +
       chip(X.campo === 'DISC', 'ex-campo', 'DISC', '⭐ Disciplina') +
       Calc.conceptos(S.data).map(function (k) { return chip(X.campo === 'K:' + k.clave, 'ex-campo', 'K:' + esc(k.clave), '🏷️ ' + esc(k.nombre)); }).join('') +
       '</div>' +
-      (otro ? '' : '<div class="chips">' + CAMPOS().map(function (c) { return chip(c.id === X.campo, 'ex-campo', c.id, c.nombre); }).join('') + '</div>');
+      (otro ? '' : '<div class="chips">' + chip(X.campo === 'TODAS', 'ex-campo', 'TODAS', 'Todas') + CAMPOS().map(function (c) { return chip(c.id === X.campo, 'ex-campo', c.id, c.nombre); }).join('') + '</div>');
   }
 
   /** Captura de un concepto extra (participación, proyecto…). */
@@ -1306,14 +1362,14 @@
           { nombre: '9-10', color: '--b-alto', valores: C.map(function (c) { return R.resumen[c.id].alto; }).concat([R.resumen.PROM.alto]) }
         ]
       }) + '</div>';
-    var diag = Calc.resultadosExamen(S.data, 'diagnostico'), tri = Calc.resultadosExamen(S.data, 'trimestral', p.id);
+    var diagPropio = Calc.tieneDiagPropio(S.data, p.id), diag = Calc.resultadosExamen(S.data, 'diagnostico', diagPropio ? p.id : null), tri = Calc.resultadosExamen(S.data, 'trimestral', p.id);
     var hay = C.some(function (c) { return diag[c.id].examen || tri[c.id].examen; });
     html += '<div class="card"><h3>Diagnóstico vs. examen ' + esc(p.nombre) + '</h3><p class="muted small" style="margin-top:0">Promedio del grupo en cada examen. La línea punteada marca 6.5.</p>' +
       (hay ? Graficas.barrasH({
         titulo: 'Diagnóstico contra examen del trimestre', max: 10, umbral: 6.5,
         categorias: C.map(function (c) { return c.nombre; }),
         series: [
-          { nombre: 'Diagnóstico', color: '--s1', valores: C.map(function (c) { return diag[c.id].resumen.promedio; }) },
+          { nombre: diagPropio ? 'Diagnóstico ' + p.nombre : 'Diagnóstico', color: '--s1', valores: C.map(function (c) { return diag[c.id].resumen.promedio; }) },
           { nombre: 'Examen ' + p.nombre, color: '--s2', valores: C.map(function (c) { return tri[c.id].resumen.promedio; }) }
         ]
       }) : '<p class="muted">Aún no hay exámenes capturados.</p>') + '</div>';
@@ -1723,7 +1779,11 @@
 
   function viewDiagnostico() {
     var html = '<h2>Resultados de exámenes</h2>';
-    var tipos = [['diagnostico', 'Diagnóstico', null]].concat(S.data.periodos.map(function (p) { return ['trimestral', 'Examen ' + p.nombre, p.id]; }));
+    var tipos = [['diagnostico', 'Diagnóstico', null]];
+    S.data.periodos.forEach(function (p) {
+      if (Calc.tieneDiagPropio(S.data, p.id)) tipos.push(['diagnostico', 'Diagnóstico ' + p.nombre, p.id]);
+      tipos.push(['trimestral', 'Examen ' + p.nombre, p.id]);
+    });
     tipos.forEach(function (t) {
       var r = Calc.resultadosExamen(S.data, t[0], t[2]);
       html += '<h3 style="margin-top:14px">' + esc(t[1]) + '</h3><div class="table-wrap"><table><thead><tr><th class="left">Campo</th><th>Reactivos</th><th>6</th><th>7-8</th><th>9-10</th><th>Prom.</th></tr></thead><tbody>' +
@@ -1825,6 +1885,17 @@
       '<div class="row nowrap" style="margin-top:8px"><label class="field grow"><span>Inicio</span><input type="date" class="p-inicio" value="' + (p.inicio || '') + '"></label><label class="field grow"><span>Fin</span><input type="date" class="p-fin" value="' + (p.fin || '') + '"></label></div></div>';
   }
 
+  /** Tope de días de la libreta en un trimestre: días de clase que ya pasaron (lun-vie, sin días sin clase)
+   *  menos los que ya tienen lista en la app. El servidor revisa lo mismo (saveCarga). */
+  function diasLibretaMax(p) {
+    var ix = Calc.indexar(S.data), fin = p.fin < today() ? p.fin : today(), n = 0;
+    for (var f = p.inicio; f <= fin; f = addDays(f, 1)) {
+      var dow = new Date(f + 'T12:00:00').getDay();
+      if (dow !== 0 && dow !== 6 && !ix.sinClase[f] && !(ix.asis[f] && Object.keys(ix.asis[f]).length)) n++;
+    }
+    return n;
+  }
+
   function viewCarga() {
     var p = periodo();
     if (!p) return '<div class="banner warn">Configura los periodos primero.</div>';
@@ -1839,7 +1910,8 @@
     return '<h2>Totales de la libreta · ' + esc(p.nombre) + '</h2>' +
       '<div class="banner info small">Úsalo para lo que ya estaba registrado en la libreta antes de usar la app. Lo que captures día a día en la app se <b>suma</b> a estos totales. Si empiezas un periodo desde cero en la app, déjalo vacío.</div>' +
       '<div class="chips" style="margin-bottom:10px">' + conceptos.map(function (c) { return '<button class="chip' + (c[0] === C.concepto ? ' active' : '') + '" data-act="carga-concepto" data-v="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="card"><label class="field"><span>' + (C.concepto === 'ASIS' ? 'Días de clase registrados en la libreta' : 'Trabajos registrados en la libreta') + '</span><input type="number" min="0" inputmode="numeric" data-input="carga-total" value="' + esc(C.total) + '"></label></div>' +
+      '<div class="card"><label class="field"><span>' + (C.concepto === 'ASIS' ? 'Días de clase registrados en la libreta' : 'Trabajos registrados en la libreta') + '</span><input type="number" min="0"' + (C.concepto === 'ASIS' ? ' max="' + diasLibretaMax(p) + '"' : '') + ' inputmode="numeric" data-input="carga-total" value="' + esc(C.total) + '"></label>' +
+        (C.concepto === 'ASIS' ? '<p class="muted small" style="margin:6px 0 0">Máximo <b>' + diasLibretaMax(p) + '</b>: los días de clase de ' + esc(p.nombre) + ' que ya pasaron, sin contar los días sin clase ni los que ya registraste en la app.</p>' : '') + '</div>' +
       '<div class="list">' + alumnosActivos().map(function (a) {
         return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" inputmode="decimal" data-input="carga" data-id="' + a.id + '" value="' + esc(C.valores[a.id]) + '"></div>';
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="carga-guardar">Guardar totales</button></div></div>';
@@ -2214,6 +2286,10 @@
   var actions = {
     nav: function (el) { if (!confirmLeave()) return; S.view = el.dataset.v; S.mas = null; S.trab.editing = null; S.asis = null; S.ex.key = null; render(); window.scrollTo(0, 0); },
     'cambiar-grupo': function () { if (!confirmLeave()) return; S.view = 'grupos'; S.mas = null; render(); },
+    'ir-periodo-actual': function () {
+      var p = periodoDeFecha(today()); if (!p) return;
+      S.periodoId = p.id; S.ex.key = null; S.disc.key = null; S.carga.key = null; S.trab.editing = null; render();
+    },
     'elegir-grupo': function (el) { S.grupoId = el.dataset.id; S.view = primeraVista(); S.mas = null; S.data = null; S.periodoId = null; S.sup = null; saveSession(); loadGroupData(); },
     'admin-sin-grupo': function () { S.view = 'grupos'; S.mas = 'admin'; S.admin.users = null; S.admin.sec = null; render(); },
     'admin-salir': function () { S.mas = null; render(); },
@@ -2305,6 +2381,7 @@
     'trab-todos': function () { var E = S.trab.editing; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 1; }); S.dirty = true; render(); },
     'trab-guardar': function (el) {
       var E = S.trab.editing;
+      if (!E.campo) return toast('Elige la materia de la actividad', true);
       if (!E.titulo.trim()) return toast('Escribe el nombre de la actividad', true);
       var per = periodo();
       if (per && (E.fecha < per.inicio || E.fecha > per.fin)) return toast('La fecha debe estar dentro de ' + per.nombre + ' (' + fmtDate(per.inicio) + ' – ' + fmtDate(per.fin) + ')', true);
@@ -2325,7 +2402,7 @@
     'ex-tipo': function (el) {
       if (!confirmLeave()) return;
       var X = S.ex;
-      if (X.campo === 'DISC' || String(X.campo).indexOf('K:') === 0) X.campo = X.ultimaMateria || null;
+      if (X.campo === 'DISC' || String(X.campo).indexOf('K:') === 0) X.campo = X.ultimaMateria || 'TODAS';
       X.tipo = el.dataset.v; X.key = null; render();
     },
     'ex-campo': function (el) { if (!confirmLeave()) return; if (S.ex.campo && S.ex.campo !== 'DISC' && String(S.ex.campo).indexOf('K:') !== 0) S.ex.ultimaMateria = S.ex.campo; S.ex.campo = el.dataset.v; S.ex.key = null; S.disc.key = null; S.pts.key = null; render(); },
@@ -2335,15 +2412,15 @@
       var bad = Object.keys(X.valores).filter(function (k) { var v = X.valores[k]; return v !== '' && (Number(v) < 0 || Number(v) > Number(X.reactivos)); });
       if (bad.length) return toast('Hay aciertos mayores que el número de reactivos', true);
       var res = Object.keys(X.valores).map(function (k) { return { alumnoId: k, aciertos: X.valores[k] === '' ? null : Number(X.valores[k]) }; });
-      var perEx = X.tipo === 'diagnostico' ? '' : S.periodoId, pEx = periodo();
+      var perEx = X.tipo === 'diagnostico' ? Calc.periodoDiag(S.data, S.periodoId) : S.periodoId, pEx = periodo();
       guardarCaptura(el, 'saveExam', { grupoId: S.grupoId, examen: { tipo: X.tipo, campo: X.campo, periodoId: S.periodoId, reactivos: Number(X.reactivos) }, resultados: res },
-        'ex|' + S.grupoId + '|' + X.tipo + '|' + X.campo + '|' + perEx, (X.tipo === 'diagnostico' ? 'Examen diagnóstico' : 'Examen ' + (pEx ? pEx.nombre : '')) + ' · ' + campoNombre(X.campo), 'Examen guardado')
+        'ex|' + S.grupoId + '|' + X.tipo + '|' + X.campo + '|' + perEx, (X.tipo === 'diagnostico' ? 'Examen diagnóstico' + (perEx && pEx ? ' ' + pEx.nombre : '') : 'Examen ' + (pEx ? pEx.nombre : '')) + ' · ' + campoNombre(X.campo), 'Examen guardado')
         .then(function () { S.dirty = false; X.key = null; render(); });
     },
     'ex-eliminar': function (el) {
       var ex = Calc.examenDe(S.data, S.periodoId, S.ex.campo, S.ex.tipo);
       if (!ex || !confirm('¿Eliminar este examen y sus resultados?')) return;
-      var claveEx = 'ex|' + S.grupoId + '|' + ex.tipo + '|' + ex.campo + '|' + (ex.tipo === 'diagnostico' ? '' : (ex.periodoId || ''));
+      var claveEx = 'ex|' + S.grupoId + '|' + ex.tipo + '|' + ex.campo + '|' + (ex.periodoId || '');
       var listo = function () { S.dirty = false; S.ex.key = null; render(); };
       if (String(ex.id).indexOf('local-') === 0) {
         // Todavía no se había subido: basta con quitarlo de la cola
@@ -2398,8 +2475,18 @@
     // Carga inicial
     'carga-concepto': function (el) { if (!confirmLeave()) return; S.carga.concepto = el.dataset.v; S.carga.key = null; render(); },
     'carga-guardar': function (el) {
-      var C = S.carga;
-      var regs = Object.keys(C.valores).map(function (k) { return { alumnoId: k, valor: C.valores[k] === '' ? null : Number(C.valores[k]) }; });
+      var C = S.carga, total = Number(C.total) || 0, esAsis = C.concepto === 'ASIS';
+      if (esAsis && periodo() && total > diasLibretaMax(periodo())) return toast('En ' + periodo().nombre + ' solo caben ' + diasLibretaMax(periodo()) + ' días de la libreta: son los días de clase que ya pasaron, sin contar los que registraste en la app.', true);
+      var ids = Object.keys(C.valores);
+      var mayores = ids.filter(function (k) { return C.valores[k] !== '' && Number(C.valores[k]) > total; });
+      if (total && mayores.length) return toast(mayores.length + ' alumno(s) tienen más ' + (esAsis ? 'asistencias' : 'trabajos') + ' que el total (' + total + '). Revísalos.', true);
+      var vacios = ids.filter(function (k) { return C.valores[k] === ''; });
+      if (total && vacios.length) {
+        // Un alumno sin dato contaría como 0 del total: casi siempre es un descuido, y en asistencia lo marca "en riesgo".
+        if (!confirm(vacios.length + ' alumno(s) no tienen dato.\n\nSi los dejas así, cuentan como 0 de ' + total + (esAsis ? ' días (0% de asistencia)' : ' trabajos') + '.\n\n¿Llenarlos con ' + total + ' (' + (esAsis ? 'asistieron todos los días' : 'entregaron todos') + ')?\n\nAceptar = llenar con ' + total + ' · Cancelar = volver a revisar')) return;
+        vacios.forEach(function (k) { C.valores[k] = total; });
+      }
+      var regs = ids.map(function (k) { return { alumnoId: k, valor: C.valores[k] === '' ? null : Number(C.valores[k]) }; });
       busy(el, api('saveCarga', { grupoId: S.grupoId, periodoId: S.periodoId, concepto: C.concepto, total: Number(C.total) || 0, registros: regs }), 'Totales guardados')
         .then(function () { S.dirty = false; C.key = null; return refresh(); });
     },
@@ -2654,6 +2741,9 @@
     if (k === 'periodo') {
       if (!confirmLeave()) { e.target.value = S.periodoId; return; }
       S.periodoId = e.target.value; S.ex.key = null; S.disc.key = null; S.carga.key = null; S.trab.editing = null; render();
+    } else if (k === 'ex-materia') {
+      if (!confirmLeave()) { e.target.value = S.ex.campo; return; }
+      S.ex.campo = e.target.value; S.ex.key = null; render();
     } else if (k === 'asis-fecha') {
       if (!e.target.value) return;
       if (!confirmLeave()) { e.target.value = S.asis.fecha; return; }
@@ -2681,6 +2771,7 @@
     S.dirty = true;
     if (k === 'trab-titulo') S.trab.editing.titulo = t.value;
     else if (k === 'trab-fecha') S.trab.editing.fecha = t.value;
+    else if (k === 'trab-campo') S.trab.editing.campo = t.value;
     else if (k === 'ex-reactivos') S.ex.reactivos = t.value;
     else if (k === 'ex-aciertos') {
       S.ex.valores[t.dataset.id] = t.value;

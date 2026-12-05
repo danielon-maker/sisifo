@@ -43,10 +43,28 @@
     return Object.keys(ix.asis).filter(function (f) { return inRange(f, p) && !ix.sinClase[f]; }).sort();
   }
 
+  /**
+   * El diagnóstico normal es el de inicio de ciclo (T1) y se guarda sin trimestre. En T2 y T3 es opcional
+   * y se guarda con su trimestre. Devuelve el trimestre con el que se guarda el diagnóstico de periodoId:
+   * '' si es el primer trimestre (o no se indica), o el id del trimestre si es otro.
+   */
+  function periodoDiag(d, periodoId) {
+    if (!periodoId) return '';
+    var orden = d.periodos.slice().sort(function (a, b) { return a.inicio < b.inicio ? -1 : 1; });
+    return orden[0] && orden[0].id === periodoId ? '' : periodoId;
+  }
+
   function examenDe(d, periodoId, campo, tipo) {
+    var diag = tipo === 'diagnostico', pd = diag ? periodoDiag(d, periodoId) : null;
     return d.examenes.filter(function (x) {
-      return x.campo === campo && x.tipo === (tipo || 'trimestral') && (tipo === 'diagnostico' || x.periodoId === periodoId);
+      return x.campo === campo && x.tipo === (tipo || 'trimestral') && (diag ? (x.periodoId || '') === pd : x.periodoId === periodoId);
     })[0] || null;
+  }
+
+  /** ¿Hay diagnóstico propio (opcional) en ese trimestre? Si no, las comparaciones usan el del inicio de ciclo. */
+  function tieneDiagPropio(d, periodoId) {
+    var pd = periodoDiag(d, periodoId);
+    return !!pd && d.examenes.some(function (x) { return x.tipo === 'diagnostico' && x.periodoId === pd; });
   }
 
   /**
@@ -188,8 +206,9 @@
   /**
    * Alumnos en riesgo en un periodo. Criterios (UMBRALES):
    *  promedio < 6.5 · alguna materia < 6 · asistencia < 90% · entrega < 80% de trabajos · faltó a algún examen del trimestre.
+ *  Asistencia y entregas solo cuentan con datos suficientes (5 días, 3 trabajos): con 2 días una sola falta daría 50%.
    */
-  var UMBRALES = { promedio: 6.5, materia: 6, asistencia: 0.9, trabajos: 0.8 };
+  var UMBRALES = { promedio: 6.5, materia: 6, asistencia: 0.9, trabajos: 0.8, diasMinimos: 5, trabajosMinimos: 3 };
   function riesgo(d, periodoId) {
     var R = calcular(d, periodoId);
     if (!R) return [];
@@ -199,10 +218,10 @@
       if (f.promedio != null && f.promedio < UMBRALES.promedio) { m.push({ t: 'Promedio ' + f1(f.promedio), g: true }); grave++; }
       var bajas = R.campos.filter(function (c) { var v = f.campos[c.id].cal; return v != null && v < UMBRALES.materia; });
       if (bajas.length) { m.push({ t: 'Menos de 6 en ' + bajas.map(function (c) { return c.nombre; }).join(', '), g: true }); grave++; }
-      if (f.asis.posibles && f.asis.asistio / f.asis.posibles < UMBRALES.asistencia) m.push({ t: 'Asistencia ' + Math.round(f.asis.asistio / f.asis.posibles * 100) + '%' });
+      if (f.asis.posibles >= UMBRALES.diasMinimos && f.asis.asistio / f.asis.posibles < UMBRALES.asistencia) m.push({ t: 'Asistencia ' + Math.round(f.asis.asistio / f.asis.posibles * 100) + '%' });
       var h = 0, pos = 0;
       R.campos.forEach(function (c) { h += f.campos[c.id].trabajos.hechos; pos += f.campos[c.id].trabajos.posibles; });
-      if (pos && h / pos < UMBRALES.trabajos) m.push({ t: 'Entrega ' + Math.round(h / pos * 100) + '% de trabajos' });
+      if (pos >= UMBRALES.trabajosMinimos && h / pos < UMBRALES.trabajos) m.push({ t: 'Entrega ' + Math.round(h / pos * 100) + '% de trabajos' });
       var falto = R.campos.filter(function (c) { var e = f.campos[c.id].examen; return e.reactivos != null && e.aciertos == null; });
       if (falto.length) m.push({ t: 'Faltó al examen de ' + falto.map(function (c) { return c.nombre; }).join(', ') });
       if (m.length) out.push({ fila: f, motivos: m, grave: grave });
@@ -236,6 +255,6 @@
   }
 
   var api = { riesgo: riesgo, UMBRALES: UMBRALES, campos: campos, conceptos: conceptos, aplicaEn: aplicaEn, resumenAlumno: resumenAlumno, calcular: calcular, distribucion: distribucion, resultadosExamen: resultadosExamen,
-    asistenciasPeriodo: asistenciasPeriodo, indexar: indexar, examenDe: examenDe };
+    asistenciasPeriodo: asistenciasPeriodo, indexar: indexar, examenDe: examenDe, periodoDiag: periodoDiag, tieneDiagPropio: tieneDiagPropio };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(this);
