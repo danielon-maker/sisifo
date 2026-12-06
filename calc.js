@@ -234,10 +234,10 @@
 
   /**
    * Alumnos en riesgo en un periodo. Criterios (UMBRALES):
-   *  promedio < 6.5 · alguna materia < 6 · asistencia < 90% · entrega < 80% de trabajos · faltó a algún examen del trimestre.
+   *  promedio < 6.5 · alguna materia < 6.5 · asistencia < 90% · entrega < 80% de trabajos · faltó a algún examen del trimestre.
  *  Asistencia y entregas solo cuentan con datos suficientes (5 días, 3 trabajos): con 2 días una sola falta daría 50%.
    */
-  var UMBRALES = { promedio: 6.5, materia: 6, asistencia: 0.9, trabajos: 0.8, diasMinimos: 5, trabajosMinimos: 3 };
+  var UMBRALES = { promedio: 6.5, materia: 6.5, asistencia: 0.9, trabajos: 0.8, diasMinimos: 5, trabajosMinimos: 3 };
   function riesgo(d, periodoId) {
     var R = calcular(d, periodoId);
     if (!R) return [];
@@ -246,7 +246,7 @@
       var m = [], grave = 0;
       if (f.promedio != null && redondear(f.promedio) < UMBRALES.promedio) { m.push({ t: 'Promedio ' + f1(f.promedio), g: true }); grave++; }
       var bajas = R.campos.filter(function (c) { var v = f.campos[c.id].cal; return v != null && redondear(v) < UMBRALES.materia; });
-      if (bajas.length) { m.push({ t: 'Menos de 6 en ' + bajas.map(function (c) { return c.nombre; }).join(', '), g: true }); grave++; }
+      if (bajas.length) { m.push({ t: 'Menos de ' + UMBRALES.materia + ' en ' + bajas.map(function (c) { return c.nombre; }).join(', '), g: true }); grave++; }
       if (f.asis.posibles >= UMBRALES.diasMinimos && f.asis.asistio / f.asis.posibles < UMBRALES.asistencia) m.push({ t: 'Asistencia ' + Math.round(f.asis.asistio / f.asis.posibles * 100) + '%' });
       var h = 0, pos = 0;
       R.campos.forEach(function (c) { h += f.campos[c.id].trabajos.hechos; pos += f.campos[c.id].trabajos.posibles; });
