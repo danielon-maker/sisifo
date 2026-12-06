@@ -89,7 +89,7 @@
       var acts = d.actividades.filter(function (a) { return a.campo === c.id && inRange(a.fecha, p); });
       var carga = ix.carga[p.id + '|TRAB_' + c.id] || {};
       porCampo[c.id] = {
-        acts: acts, carga: carga,
+        acts: acts, carga: carga, final: ix.carga[p.id + '|FINAL_' + c.id] || {},
         posibles: acts.length + (Number(carga.TOTAL) || 0),
         examen: examenDe(d, p.id, c.id, 'trimestral')
       };
@@ -150,7 +150,9 @@
           extras[k.clave] = { valor: v == null ? null : v, max: k.max, pts: si ? r * k.peso * f : 0, pesoEf: ef(k.peso, si) };
           if (si) sumaExtras += r * k.peso;
         });
-        var cal = sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
+        // Calificación de la boleta capturada a mano (trimestre que ya pasó y del que solo se tiene el final): manda.
+        var vf = pc.final[al.id], hayFinal = vf != null && vf !== '';
+        var cal = hayFinal ? Number(vf) : sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
         var faltan = [];
         if (!cuenta.examen) faltan.push('examen');
         if (!cuenta.trabajos) faltan.push('trabajos');
@@ -162,7 +164,8 @@
           disciplina: { pts: rDisc * w.disciplina * f, pesoEf: ef(w.disciplina, true) },
           extras: extras,
           // parcial: a la calificación todavía le faltan partes (sin examen, sin trabajos o sin lista)
-          parcial: cal != null && faltan.length > 0, faltan: faltan,
+          parcial: !hayFinal && cal != null && faltan.length > 0, faltan: hayFinal ? [] : faltan,
+          final: hayFinal,
           cal: cal
         };
         if (cal != null) { suma += cal; n++; }
