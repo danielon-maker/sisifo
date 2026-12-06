@@ -185,9 +185,14 @@
   function closeModal() { document.getElementById('modal').hidden = true; }
   document.getElementById('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
 
+  // Acción que se está atendiendo (clic, cambio o Atrás). Si hay cambios sin guardar, confirmLeave() la detiene,
+  // pregunta con el diálogo propio y, si se elige salir, la vuelve a hacer ya sin cambios pendientes.
+  var accionActual = null;
   function confirmLeave() {
     if (!S.dirty) return true;
-    if (confirm('Tienes cambios sin guardar. ¿Salir sin guardar?')) { S.dirty = false; return true; }
+    var repetir = accionActual;
+    Dlg.confirmar({ titulo: 'Tienes cambios sin guardar', texto: 'Si sales ahora, se pierde lo que no has guardado.', no: 'Seguir editando', si: 'Salir sin guardar', peligro: true })
+      .then(function (salir) { if (salir) { S.dirty = false; if (repetir) repetir(); } });
     return false;
   }
   window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
@@ -570,7 +575,12 @@
 
   // Botón "atrás" de Android: cierra ventanas, regresa de pantallas internas y, en Inicio, manda la app al fondo
   if (nativo('App')) {
-    nativo('App').addListener('backButton', function () {
+    nativo('App').addListener('backButton', function atras() {
+      if (Dlg.abierto()) { Dlg.cerrar(); return; }
+      accionActual = atras;
+      try { atrasAndroid(); } finally { accionActual = null; }
+    });
+    function atrasAndroid() {
       var m = document.getElementById('modal');
       if (m && !m.hidden) { closeModal(); return; }
       if (!/(^|\/)(index\.html)?$/.test(location.pathname)) { history.back(); return; }
@@ -580,7 +590,7 @@
         if (S.view !== 'inicio') { if (!confirmLeave()) return; S.view = 'inicio'; render(); window.scrollTo(0, 0); return; }
       } else if (S.auth && S.auth !== 'entrar') { S.auth = 'entrar'; render(); return; }
       nativo('App').minimizeApp();
-    });
+    }
   }
 
   // ===================== Render principal =====================
@@ -1733,6 +1743,7 @@
       e.preventDefault();
       var f = e.target, permisos = {};
       PERMISOS_SUP.forEach(function (p) { permisos[p[0]] = f['p_' + p[0]].checked; });
+      if (!f.desde.value || !f.hasta.value) return toast('Elige las fechas “desde” y “hasta”', true);
       if (f.hasta.value < f.desde.value) return toast('La fecha “hasta” es antes que “desde”', true);
       var datos = { grupoId: S.grupoId, id: x.id, nombre: f.nombre.value, desde: f.desde.value, hasta: f.hasta.value, permisos: permisos };
       busy(f.querySelector('button[type=submit]'), api('saveSuplencia', datos), nuevo ? null : 'Acceso actualizado').then(function (r) {
@@ -2294,10 +2305,10 @@
     'elegir-grupo': function (el) { S.grupoId = el.dataset.id; S.view = primeraVista(); S.mas = null; S.data = null; S.periodoId = null; S.sup = null; saveSession(); loadGroupData(); },
     'admin-sin-grupo': function () { S.view = 'grupos'; S.mas = 'admin'; S.admin.users = null; S.admin.sec = null; render(); },
     'admin-salir': function () { S.mas = null; render(); },
-    logout: function () {
+    logout: async function () {
       if (!confirmLeave()) return;
       var pc = estadoCola().total;
-      if (pc && !confirm('Tienes ' + (pc === 1 ? '1 cambio' : pc + ' cambios') + ' sin subir. Se quedan guardados en este celular y se subirán cuando vuelvas a entrar con esta cuenta. ¿Cerrar sesión?')) return;
+      if (pc && !(await Dlg.confirmar({ titulo: '¿Cerrar sesión?', texto: 'Tienes ' + (pc === 1 ? '1 cambio' : pc + ' cambios') + ' sin subir. Se quedan guardados en este celular y se subirán cuando vuelvas a entrar con esta cuenta.', no: 'Quedarme', si: 'Cerrar sesión' }))) return;
       var salir = sb ? sb.auth.signOut() : Promise.resolve();
       // Sin pendientes, no se deja copia de los datos en el dispositivo (por si es una computadora compartida)
       if (!pc && uidActual()) DB.borrar(['grupo:' + uidActual() + ':', 'grupos:' + uidActual()]);
@@ -2338,9 +2349,10 @@
       it.payload.forzar = true; it.estado = 'pendiente'; it.error = null; persistir(it); pintarCola();
       enviarCola().then(function () { if (Q.items.indexOf(it) < 0) toast('Listo: se guardó lo tuyo'); });
     },
-    'cola-descartar': function (el) {
+    'cola-descartar': async function (el) {
       var it = Q.items.filter(function (x) { return x.id === el.dataset.id; })[0]; if (!it) return;
-      if (!confirm(it.estado === 'choque' ? 'Se queda lo que guardó la otra persona y se descarta lo tuyo. ¿Continuar?' : 'Este cambio no se va a subir y se pierde. ¿Descartarlo?')) return;
+      var choque = it.estado === 'choque';
+      if (!(await Dlg.confirmar({ titulo: choque ? '¿Quedarte con lo de la otra persona?' : '¿Descartar este cambio?', texto: choque ? 'Se queda lo que guardó la otra persona y se descarta lo tuyo.' : 'Este cambio no se va a subir y se pierde.', no: 'Cancelar', si: choque ? 'Quedarme con lo suyo' : 'Descartar', peligro: true }))) return;
       sacarDeCola(it).then(function () { pintarCola(); if (it.grupoId === S.grupoId) { Q.refrescar[it.grupoId] = false; return navigator.onLine === false ? rehacerDatos() : refresh(); } });
     },
     'ini-asis': function (el) { S.view = 'asistencia'; ensureAsis(el.dataset.f); render(); window.scrollTo(0, 0); },
@@ -2360,10 +2372,10 @@
       guardarCaptura(el, 'saveAttendance', { grupoId: S.grupoId, fecha: A.fecha, registros: regs }, 'dia|' + S.grupoId + '|' + A.fecha, 'Asistencia del ' + fmtDate(A.fecha), 'Asistencia guardada')
         .then(function () { A.saved = true; S.dirty = false; render(); });
     },
-    'asis-sinclase': function () {
-      var motivo = prompt('Motivo (ej: CTE, día festivo, suspensión):');
-      if (!motivo) return;
+    'asis-sinclase': async function () {
       var f = S.asis.fecha;
+      var motivo = await Dlg.pedir({ titulo: 'Marcar sin clase', texto: fmtDate(f) + ' no contará para la asistencia.', etiqueta: 'Motivo', placeholder: 'Ej: CTE, día festivo, suspensión', si: 'Marcar sin clase' });
+      if (!motivo) return;
       guardarCaptura(null, 'setDaySinClase', { grupoId: S.grupoId, fecha: f, motivo: motivo }, 'dia|' + S.grupoId + '|' + f, 'Día sin clase: ' + fmtDate(f), 'Día marcado sin clase')
         .then(function () { ensureAsis(f); render(); });
     },
@@ -2392,8 +2404,8 @@
       guardarCaptura(el, 'saveActivity', { grupoId: S.grupoId, actividad: { id: idAct, campo: E.campo, fecha: E.fecha, titulo: E.titulo.trim() }, registros: regs }, 'act|' + idAct, 'Trabajo: ' + E.titulo.trim() + ' (' + campoNombre(E.campo) + ')', 'Actividad guardada')
         .then(function () { S.dirty = false; S.trab.editing = null; render(); });
     },
-    'trab-eliminar': function (el) {
-      if (!confirm('¿Eliminar esta actividad y sus entregas?')) return;
+    'trab-eliminar': async function (el) {
+      if (!(await Dlg.confirmar({ titulo: '¿Eliminar esta actividad?', texto: 'También se borran sus entregas. No se puede deshacer.', no: 'Cancelar', si: 'Eliminar', peligro: true }))) return;
       var E = S.trab.editing;
       guardarCaptura(el, 'deleteActivity', { grupoId: S.grupoId, actividadId: E.id }, 'act|' + E.id, 'Eliminar trabajo: ' + E.titulo, 'Actividad eliminada')
         .then(function () { S.dirty = false; S.trab.editing = null; render(); });
@@ -2418,9 +2430,9 @@
         'ex|' + S.grupoId + '|' + X.tipo + '|' + X.campo + '|' + perEx, (X.tipo === 'diagnostico' ? 'Examen diagnóstico' + (perEx && pEx ? ' ' + pEx.nombre : '') : 'Examen ' + (pEx ? pEx.nombre : '')) + ' · ' + campoNombre(X.campo), 'Examen guardado')
         .then(function () { S.dirty = false; X.key = null; render(); });
     },
-    'ex-eliminar': function (el) {
+    'ex-eliminar': async function (el) {
       var ex = Calc.examenDe(S.data, S.periodoId, S.ex.campo, S.ex.tipo);
-      if (!ex || !confirm('¿Eliminar este examen y sus resultados?')) return;
+      if (!ex || !(await Dlg.confirmar({ titulo: '¿Eliminar este examen?', texto: 'También se borran sus resultados. No se puede deshacer.', no: 'Cancelar', si: 'Eliminar', peligro: true }))) return;
       var claveEx = 'ex|' + S.grupoId + '|' + ex.tipo + '|' + ex.campo + '|' + (ex.periodoId || '');
       var listo = function () { S.dirty = false; S.ex.key = null; render(); };
       if (String(ex.id).indexOf('local-') === 0) {
@@ -2475,7 +2487,7 @@
 
     // Carga inicial
     'carga-concepto': function (el) { if (!confirmLeave()) return; S.carga.concepto = el.dataset.v; S.carga.key = null; render(); },
-    'carga-guardar': function (el) {
+    'carga-guardar': async function (el) {
       var C = S.carga, total = Number(C.total) || 0, esAsis = C.concepto === 'ASIS';
       if (esAsis && periodo() && total > diasLibretaMax(periodo())) return toast('En ' + periodo().nombre + ' solo caben ' + diasLibretaMax(periodo()) + ' días de la libreta: son los días de clase que ya pasaron, sin contar los que registraste en la app.', true);
       var ids = Object.keys(C.valores);
@@ -2484,7 +2496,7 @@
       var vacios = ids.filter(function (k) { return C.valores[k] === ''; });
       if (total && vacios.length) {
         // Un alumno sin dato contaría como 0 del total: casi siempre es un descuido, y en asistencia lo marca "en riesgo".
-        if (!confirm(vacios.length + ' alumno(s) no tienen dato.\n\nSi los dejas así, cuentan como 0 de ' + total + (esAsis ? ' días (0% de asistencia)' : ' trabajos') + '.\n\n¿Llenarlos con ' + total + ' (' + (esAsis ? 'asistieron todos los días' : 'entregaron todos') + ')?\n\nAceptar = llenar con ' + total + ' · Cancelar = volver a revisar')) return;
+        if (!(await Dlg.confirmar({ titulo: plural(vacios.length, 'alumno', 'alumnos') + ' sin dato', texto: 'Así como están no les cuentan los totales de la libreta.\n\n¿Llenarlos con ' + total + ' (' + (esAsis ? 'asistieron todos los días' : 'entregaron todos') + ')?', no: 'Revisar', si: 'Llenar con ' + total }))) return;
         vacios.forEach(function (k) { C.valores[k] = total; });
       }
       var regs = ids.map(function (k) { return { alumnoId: k, valor: C.valores[k] === '' ? null : Number(C.valores[k]) }; });
@@ -2494,18 +2506,18 @@
 
     // Alumnos
     'alumno-editar': function (el) { modalAlumno(S.data.alumnos.filter(function (a) { return a.id === el.dataset.id; })[0]); },
-    'alumnos-agregar': function (el) {
+    'alumnos-agregar': async function (el) {
       var lines = document.getElementById('nuevos-alumnos').value.split(/\n+/).map(limpiarNombre).filter(function (s) { return /[A-ZÀ-Þ]/.test(s); });
       if (!lines.length) return toast('Escribe al menos un nombre', true);
       var F = FORMATOS[S.data.grupo.formatoNombre];
-      if (F && !confirm('Recordatorio: en este grupo los nombres van con ' + F.corto + '.\nEjemplo: ' + F.ej + '\n\nVas a agregar:\n' + lines.slice(0, 10).join('\n') + (lines.length > 10 ? '\n…y ' + (lines.length - 10) + ' más' : '') + '\n\n¿Están escritos así?')) return;
+      if (F && !(await Dlg.confirmar({ titulo: '¿Están escritos así?', texto: 'En este grupo los nombres van con ' + F.corto + '. Ejemplo: ' + F.ej + '\n\nVas a agregar ' + plural(lines.length, 'alumno', 'alumnos') + ':\n' + lines.slice(0, 10).join('\n') + (lines.length > 10 ? '\n…y ' + (lines.length - 10) + ' más' : ''), no: 'Corregir', si: 'Agregar' }))) return;
       var alumnos = lines.map(function (n) { return { nombre: n }; });
       busy(el, api('saveStudents', { grupoId: S.grupoId, alumnos: alumnos }), lines.length + ' alumno(s) agregado(s)').then(function () { S.asis = null; return refresh(); });
     },
 
     // Periodos
-    'aplicar-sep': function (el) {
-      if (!confirm('¿Aplicar el calendario oficial SEP? Se ajustarán las fechas de los trimestres y se marcarán los días sin clase.')) return;
+    'aplicar-sep': async function (el) {
+      if (!(await Dlg.confirmar({ titulo: '¿Aplicar el calendario SEP?', texto: 'Se ajustan las fechas de los trimestres y se marcan los días sin clase del calendario oficial.', no: 'Cancelar', si: 'Aplicar' }))) return;
       busy(el, api('applySepCalendar', { grupoId: S.grupoId })).then(function (r) {
         toast('Calendario aplicado: ' + r.diasAgregados + ' días sin clase marcados' + (r.omitidos.length ? ' (' + r.omitidos.length + ' ya tenían lista y se respetaron)' : ''));
         S.periodoId = null; S.asis = null; return loadGroupData(true);
@@ -2530,13 +2542,11 @@
       busy(el, api('saveGroupSettings', { grupoId: S.grupoId, pesos: w, conceptos: ks, disciplinaMax: Number(document.getElementById('disc-max').value) }), 'Porcentajes guardados').then(function () { S.dirty = false; return refresh(); });
     },
     'concepto-agregar': function () { document.getElementById('conceptos').insertAdjacentHTML('beforeend', conceptoRow(null)); actualizarSumaPesos(); },
-    'concepto-quitar': function (el) {
+    'concepto-quitar': async function (el) {
       var card = el.closest('.concepto'), clave = card.dataset.clave;
       if (!clave) { card.remove(); actualizarSumaPesos(); return; }
       var k = conceptoPorClave(clave);
-      var r = prompt('Vas a ELIMINAR el concepto "' + k.nombre + '" y todo lo capturado en él. No se puede deshacer.\n\nDespués ajusta los porcentajes para que vuelvan a sumar 100%.\n\nEscribe ELIMINAR para confirmar:');
-      if (r === null) return;
-      if (r.trim().toUpperCase() !== 'ELIMINAR') return toast('No se eliminó: no escribiste ELIMINAR', true);
+      if (!(await Dlg.escribir({ titulo: 'Eliminar "' + k.nombre + '"', texto: 'Se borra el concepto y todo lo capturado en él. No se puede deshacer.\n\nDespués ajusta los porcentajes para que vuelvan a sumar 100%.' }))) return;
       busy(el, api('deleteConcepto', { grupoId: S.grupoId, clave: clave })).then(function (res) {
         toast('Concepto eliminado. Reparte su ' + res.peso + '% en otra parte y guarda.');
         card.remove(); actualizarSumaPesos();
@@ -2573,10 +2583,8 @@
         toast('Te mandamos un enlace a ' + c + '. Ábrelo para confirmar el cambio.');
       });
     },
-    'cuenta-borrar': function (el) {
-      var r = prompt('Vas a BORRAR tu cuenta y todos tus grupos con sus datos. No se puede deshacer.\n\nEscribe BORRAR para confirmar:');
-      if (r === null) return;
-      if (r.trim().toUpperCase() !== 'BORRAR') return toast('No se borró: no escribiste BORRAR', true);
+    'cuenta-borrar': async function (el) {
+      if (!(await Dlg.escribir({ titulo: 'Borrar tu cuenta', texto: 'Se borran tu cuenta y todos tus grupos con sus datos. No se puede deshacer.', palabra: 'BORRAR', si: 'Borrar mi cuenta' }))) return;
       busy(el, api('deleteAccount', { confirmar: 'BORRAR' })).then(function (res) {
         misItems().forEach(sacarDeCola);
         cerrarSesion(); S.auth = 'entrar'; render();
@@ -2585,30 +2593,28 @@
     },
 
     // Admin
-    'usuario-eliminar': function (el) {
+    'usuario-eliminar': async function (el) {
       var u = (S.admin.users || []).filter(function (x) { return x.id === el.dataset.id; })[0];
       if (!u) return;
       var suyos = S.groups.filter(function (g) { return g.usuarioId === u.id; });
       var borrarGrupos = false;
       if (suyos.length) {
-        borrarGrupos = confirm(u.nombre + ' tiene ' + suyos.length + ' grupo(s): ' + suyos.map(function (g) { return g.nombre; }).join(', ') +
-          '.\n\nAceptar = eliminar también esos grupos con TODOS sus datos.\nCancelar = conservar los grupos sin docente asignado (podrás reasignarlos).');
+        var que = await Dlg.elegir({ titulo: '¿Y sus grupos?', texto: u.nombre + ' tiene ' + plural(suyos.length, 'grupo', 'grupos') + ': ' + suyos.map(function (g) { return g.nombre; }).join(', ') + '.',
+          opciones: [{ v: 'conservar', texto: 'Conservarlos sin docente (se pueden reasignar)' }, { v: 'borrar', texto: 'Eliminarlos con todos sus datos', peligro: true }] });
+        if (!que) return;
+        borrarGrupos = que === 'borrar';
       }
-      var r = prompt('Vas a ELIMINAR la cuenta de ' + u.nombre + ' (' + (u.correo || u.usuario) + ')' + (borrarGrupos ? ' y sus ' + suyos.length + ' grupo(s)' : '') + '. No se puede deshacer.\n\nEscribe ELIMINAR para confirmar:');
-      if (r === null) return;
-      if (r.trim().toUpperCase() !== 'ELIMINAR') return toast('No se eliminó: no escribiste ELIMINAR', true);
+      if (!(await Dlg.escribir({ titulo: 'Eliminar la cuenta de ' + u.nombre, texto: (u.correo || u.usuario) + (borrarGrupos ? ' y sus ' + plural(suyos.length, 'grupo', 'grupos') : '') + '. No se puede deshacer.' }))) return;
       busy(el, api('deleteUser', { id: u.id, borrarGrupos: borrarGrupos })).then(function (res) {
         toast('Usuario eliminado' + (res.gruposEliminados ? ' junto con ' + res.gruposEliminados + ' grupo(s)' : res.grupos ? '; sus grupos quedaron sin asignar' : ''));
         closeModal(); S.admin.users = null;
         return loadGroups().then(function () { if (!S.grupoId) { S.data = null; S.view = 'grupos'; S.mas = 'admin'; } render(); });
       });
     },
-    'grupo-eliminar': function (el) {
+    'grupo-eliminar': async function (el) {
       var g = S.groups.filter(function (x) { return x.id === el.dataset.id; })[0];
       if (!g) return;
-      var r = prompt('Vas a ELIMINAR el grupo ' + g.nombre + (g.escuela ? ' (' + g.escuela + ')' : '') + ' con TODOS sus alumnos, asistencias, trabajos, exámenes y calificaciones. No se puede deshacer.\n\nSi solo ya no se usa, mejor desmarca "Activo" para archivarlo.\n\nEscribe ELIMINAR para confirmar:');
-      if (r === null) return;
-      if (r.trim().toUpperCase() !== 'ELIMINAR') return toast('No se eliminó: no escribiste ELIMINAR', true);
+      if (!(await Dlg.escribir({ titulo: 'Eliminar el grupo ' + g.nombre, texto: 'Se borran TODOS sus alumnos, asistencias, trabajos, exámenes y calificaciones' + (g.escuela ? ' (' + g.escuela + ')' : '') + '. No se puede deshacer.\n\nSi solo ya no se usa, mejor desmarca "Activo" para archivarlo.' }))) return;
       busy(el, api('deleteGroup', { id: g.id })).then(function (res) {
         toast('Grupo eliminado (' + res.alumnos + ' alumnos)');
         closeModal();
@@ -2681,17 +2687,15 @@
     'formato-cambiar': function () { S.elegirFormato = true; render(); },
     'formato-cancelar': function () { S.elegirFormato = false; render(); },
     'mat-quitar-nueva': function (el) { S.matEdit.splice(Number(el.dataset.i), 1); render(); },
-    'mat-eliminar': function (el) {
+    'mat-eliminar': async function (el) {
       var clave = el.dataset.clave;
       var m = S.data.materias.filter(function (x) { return x.clave === clave; })[0];
       if (!m) return;
-      if (S.dirty && !confirm('Tienes cambios sin guardar en las materias; se perderán. ¿Continuar?')) return;
+      if (S.dirty && !(await Dlg.confirmar({ titulo: 'Tienes cambios sin guardar', texto: 'Los cambios en las materias se perderán.', no: 'Seguir editando', si: 'Continuar', peligro: true }))) return;
       var acts = S.data.actividades.filter(function (a) { return a.campo === clave; }).length;
       var exs = S.data.examenes.filter(function (x) { return x.campo === clave; }).length;
       var detalle = acts || exs ? 'Se borrarán también ' + acts + ' actividad(es) y ' + exs + ' examen(es) con todas sus calificaciones.' : 'No tiene trabajos ni exámenes capturados.';
-      var r = prompt('Vas a ELIMINAR "' + m.nombre + '" para siempre. ' + detalle + '\n\nEsto no se puede deshacer. Si solo quieres que no aparezca, mejor desmarca "Visible".\n\nEscribe ELIMINAR para confirmar:');
-      if (r === null) return;
-      if (r.trim().toUpperCase() !== 'ELIMINAR') return toast('No se eliminó: no escribiste ELIMINAR', true);
+      if (!(await Dlg.escribir({ titulo: 'Eliminar "' + m.nombre + '"', texto: detalle + ' No se puede deshacer.\n\nSi solo quieres que no aparezca, mejor desmarca "Visible".' }))) return;
       busy(el, api('deleteMateria', { grupoId: S.grupoId, clave: clave }), 'Materia eliminada').then(function () {
         S.dirty = false; S.matEdit = null; S.ex.key = null; S.carga.key = null; return refresh();
       });
@@ -2703,20 +2707,21 @@
     // Suplentes
     'sup-nuevo': function () { modalSuplencia(null); },
     'sup-abrir': function (el) { var x = S.sup && S.sup.data && S.sup.data.suplencias.filter(function (y) { return y.id === el.dataset.id; })[0]; if (x) modalSuplencia(x); },
-    'sup-terminar': function (el) {
-      if (!confirm('¿Terminar este acceso ahora? El suplente ya no podrá entrar. Lo que registró se queda.')) return;
+    'sup-terminar': async function (el) {
+      if (!(await Dlg.confirmar({ titulo: '¿Terminar este acceso?', texto: 'El suplente ya no podrá entrar. Lo que registró se queda.', no: 'Cancelar', si: 'Terminar acceso', peligro: true }))) return;
       busy(el, api('endSuplencia', { grupoId: S.grupoId, id: el.dataset.id }), 'Acceso terminado').then(function () { closeModal(); S.sup = null; render(); });
     },
-    'sup-reset': function (el) {
-      if (!confirm('¿Darle una contraseña nueva? La anterior deja de servir.')) return;
+    'sup-reset': async function (el) {
+      if (!(await Dlg.confirmar({ titulo: '¿Darle una contraseña nueva?', texto: 'La anterior deja de servir.', no: 'Cancelar', si: 'Dar contraseña nueva' }))) return;
       var x = S.sup.data.suplencias.filter(function (y) { return y.id === el.dataset.id; })[0];
       busy(el, api('resetSuplente', { grupoId: S.grupoId, id: el.dataset.id })).then(function (r) { modalCredenciales(x.nombre, r.usuario, r.password, x.desde, x.hasta); });
     },
     'sup-compartir': function () { navigator.share({ text: S.credTexto }).catch(function () {}); },
     'sup-copiar': function () {
       var ok = function () { toast('Mensaje copiado'); };
-      if (navigator.clipboard) navigator.clipboard.writeText(S.credTexto).then(ok, function () { prompt('Copia el mensaje:', S.credTexto); });
-      else prompt('Copia el mensaje:', S.credTexto);
+      var manual = function () { Dlg.copiar({ titulo: 'Copia el mensaje', contenido: S.credTexto }); };
+      if (navigator.clipboard) navigator.clipboard.writeText(S.credTexto).then(ok, manual);
+      else manual();
     },
     'grupo-editar': function (el) { modalGrupo(S.groups.filter(function (g) { return g.id === el.dataset.id; })[0]); }
   };
@@ -2726,10 +2731,51 @@
     if (!el) return;
     if (el.type === 'checkbox') return; // se maneja en 'change'
     var fn = actions[el.dataset.act];
-    if (fn) { e.preventDefault(); fn(el); }
+    if (fn) { e.preventDefault(); accionActual = function () { fn(el); }; try { fn(el); } finally { accionActual = null; } }
   });
 
-  document.addEventListener('change', function (e) {
+  // ===================== Calendario propio =====================
+  // Los <input type="date"> quedan de solo lectura (así no abre el calendario del sistema) y al tocarlos se abre el
+  // de Sísifo: en Lista y Trabajos no deja elegir fines de semana y marca con un punto los días que ya tienen lista.
+  function prepararFechas(raiz) {
+    Array.prototype.forEach.call((raiz || document).querySelectorAll('input[type="date"]:not([data-cal])'), function (i) {
+      i.readOnly = true; i.dataset.cal = '1'; i.setAttribute('inputmode', 'none');
+    });
+  }
+  new MutationObserver(function () { prepararFechas(); }).observe(document.body, { childList: true, subtree: true });
+  function abrirCalendario(inp) {
+    if (inp.disabled || inp.dataset.abriendo) return;
+    var ix = S.data ? Calc.indexar(S.data) : { asis: {}, sinClase: {} };
+    var habil = function (f) { var d = new Date(f + 'T12:00:00').getDay(); return d !== 0 && d !== 6; };
+    var lista = inp.dataset.change === 'asis-fecha', trab = inp.dataset.input === 'trab-fecha';
+    var conLista = function (f) { return !!(ix.asis[f] && Object.keys(ix.asis[f]).length); };
+    var etiqueta = inp.closest('label');
+    inp.dataset.abriendo = '1';
+    Dlg.fecha({
+      valor: inp.value || null, min: inp.min || null, max: inp.max || null,
+      titulo: etiqueta && etiqueta.querySelector('span') ? etiqueta.querySelector('span').textContent : (lista ? 'Día de la lista' : ''),
+      permitido: lista ? habil : trab ? function (f) { return habil(f) && !ix.sinClase[f]; } : null,
+      marca: lista || trab ? conLista : null,
+      leyenda: lista || trab ? '<i></i>Ya tiene lista' : '',
+      borrable: !inp.required && !lista && !trab && /opcional/i.test(etiqueta ? etiqueta.textContent : '')
+    }).then(function (f) {
+      delete inp.dataset.abriendo;
+      if (f == null || f === inp.value) return;
+      inp.value = f;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var inp = e.target.closest && e.target.closest('input[type="date"]');
+    if (inp && window.Dlg) { e.preventDefault(); abrirCalendario(inp); }
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    var inp = e.target;
+    if (inp && inp.matches && inp.matches('input[type="date"]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); abrirCalendario(inp); }
+  }, true);
+
+  function manejarCambio(e) {
     var k = e.target.dataset.change;
     if (e.target.dataset.act === 'mat-activo') { S.matEdit[Number(e.target.dataset.i)].activo = e.target.checked; S.dirty = true; render(); return; }
     if (k === 'esc-entidad') {
@@ -2750,6 +2796,11 @@
       if (!confirmLeave()) { e.target.value = S.asis.fecha; return; }
       ensureAsis(e.target.value); render();
     }
+  }
+  document.addEventListener('change', function (e) {
+    var t = e.target, v = t.value, marcado = t.checked;
+    accionActual = function () { t.value = v; if (t.type === 'checkbox') t.checked = marcado; manejarCambio(e); };
+    try { manejarCambio(e); } finally { accionActual = null; }
   });
 
   // Nombres de alumnos: solo letras, espacios, guion y apóstrofo (sin números)
