@@ -467,3 +467,6 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
 .guia-barra > div { height: 100%; background: var(--ok); border-radius: 4px; transition: width .3s; }
 .list .item.guia-sig { background: var(--warn-bg); }
 .guia-franja { margin-bottom: 10px; }
+
+/* Suscripción: franja de solo lectura */
+.franja-lectura { margin-bottom: 10px; }

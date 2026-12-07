@@ -227,14 +227,17 @@
         .catch(function () { throw errorRed(); })
         .finally(function () { if (t) clearTimeout(t); });
     }).then(function (j) {
-      if (!j.ok) { var e = new Error(j.error || 'Error'); e.auth = !!j.auth; e.choque = !!j.choque; throw e; }
+      if (!j.ok) { var e = new Error(j.error || 'Error'); e.auth = !!j.auth; e.choque = !!j.choque; e.lectura = !!j.lectura; throw e; }
       return j.data;
     });
   }
 
   function api(action, payload, extra) {
+    // Solo lectura: ni se intenta (el servidor lo rechazaría); se avisa con calma.
+    if (enLectura() && ESCRITURAS_CON_LICENCIA.indexOf(action) >= 0) { avisoLectura(); return Promise.reject(errorLectura()); }
     return apiCruda(action, payload, extra).catch(function (e) {
       if (e.auth) { cerrarSesion(); render(); }
+      if (e.lectura) { marcarLectura(); avisoLectura(); render(); }
       throw e;
     });
   }
@@ -245,7 +248,7 @@
     return promise.then(function (r) {
       if (okMsg) toast(okMsg);
       return r;
-    }).catch(function (e) { toast(e.message, true); throw e; })
+    }).catch(function (e) { if (!e.lectura) toast(e.message, true); throw e; })
       .finally(function () { if (btn) { btn.disabled = false; btn.textContent = txt; } });
   }
 
@@ -453,6 +456,7 @@
    * Si hay otra pendiente del mismo conjunto (el mismo día, la misma actividad…), la nueva la reemplaza.
    */
   function guardarCaptura(btn, accion, payload, clave, desc, okMsg) {
+    if (enLectura()) { avisoLectura(); return new Promise(function () {}); }   // no se guarda; el formulario se queda como está
     payload.leidoEn = S.data && S.data.leidoEn;
     var it = { id: uuid(), n: Date.now() * 1000 + (Q.seq++ % 1000), uid: uidActual(), grupoId: payload.grupoId, accion: accion, payload: payload, clave: clave, desc: desc, capturadoEn: new Date().toISOString(), estado: 'pendiente' };
     misItems().filter(function (x) { return x.clave === clave && x !== Q.enVuelo; }).forEach(sacarDeCola);
@@ -489,6 +493,7 @@
         if (esErrorRed(e)) { Q.sinRed = true; return; }
         if (e.auth) { Q.sinSesion = true; return; }
         Q.sinRed = false;
+        if (e.lectura) marcarLectura();
         it.estado = e.choque ? 'choque' : 'error'; it.error = e.message;
         return persistir(it).then(siguiente);
       });
@@ -642,7 +647,7 @@
         tabs.filter(function (t) { return t[0] === 'mas'; }).map(boton).join('') + '</nav>';
     }
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
-    $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + (withNav && S.data ? franjaGuia() : '') + content + '</main>' + nav);
+    $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + (withNav ? franjaLectura() : '') + (withNav && S.data ? franjaGuia() : '') + content + '</main>' + nav);
     montarCaptcha();
     $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state').forEach(function (el) { el.disabled = true; });
   }
@@ -906,6 +911,68 @@
       '</div>';
   }
 
+  // ===================== Suscripción (licencias) =====================
+  // La API decide: con licencia vigente se captura; sin ella, solo lectura. Aquí solo se avisa con calma
+  // y se evita mandar capturas que el servidor va a rechazar. Leer y descargar nunca se bloquea.
+  var ESCRITURAS_CON_LICENCIA = ['saveAttendance', 'setDaySinClase', 'saveActivity', 'deleteActivity', 'saveEntregas', 'saveExam', 'deleteExam',
+    'saveDisciplina', 'saveCarga', 'savePuntos', 'saveSuplencia', 'solicitarEscuela', 'saveGroup', 'saveStudents', 'saveMaterias',
+    'deleteMateria', 'savePeriodos', 'saveGroupSettings', 'deleteConcepto', 'applySepCalendar'];
+  function acceso() { return (S.user && S.user.acceso) || { nivel: 'completo', origen: '' }; }
+  function enLectura() { return acceso().nivel === 'lectura'; }
+  function marcarLectura() {
+    if (!S.user || !S.user.acceso) return;
+    S.user.acceso.nivel = 'lectura'; S.user.acceso.dias = null; saveSession();
+  }
+  function errorLectura() { var e = new Error('Tu cuenta está en modo de solo lectura'); e.lectura = true; return e; }
+  var avisandoLectura = false;
+  async function avisoLectura() {
+    if (avisandoLectura || Dlg.abierto()) return; avisandoLectura = true;
+    try {
+      var sup = esSup();
+      var ver = await Dlg.confirmar({
+        titulo: sup ? 'La cuenta de la titular está en solo lectura' : 'Tu cuenta está en solo lectura',
+        texto: sup ? 'Puedes consultar el grupo, pero no guardar cambios. Avísale a la maestra titular.'
+          : 'Tu información sigue aquí: puedes verla y descargarla cuando quieras. Para seguir capturando necesitas activar tu suscripción.',
+        no: 'Entendido', si: sup ? 'Entendido' : 'Ver mi suscripción'
+      });
+      if (ver && !sup) { S.dirty = false; S.view = 'mas'; S.mas = 'suscripcion'; render(); window.scrollTo(0, 0); }
+    } finally { avisandoLectura = false; }
+  }
+  function textoAcceso(a) {
+    if (!a || a.origen === 'admin') return 'Administrador';
+    if (a.nivel === 'lectura') return 'Solo lectura';
+    if (a.origen === 'prueba') return 'Prueba gratis · ' + (a.dias === 1 ? 'queda 1 día' : 'quedan ' + a.dias + ' días');
+    if (a.origen === 'cortesia') return 'Acceso completo' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
+    return 'Suscripción activa' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
+  }
+  /** Franja arriba en solo lectura (en todas las pantallas, discreta). */
+  function franjaLectura() {
+    if (!enLectura() || !S.data) return '';
+    return '<div class="banner warn small row nowrap franja-lectura"><span class="grow">🔒 <b>Solo lectura.</b> ' + (esSup() ? 'La cuenta de la titular no tiene suscripción activa.' : 'Puedes ver y descargar todo.') + '</span>' +
+      (esSup() ? '' : '<button class="btn" style="min-height:34px;padding:0 10px;flex:none" data-act="mas" data-v="suscripcion">Ver</button>') + '</div>';
+  }
+  /** Aviso en Inicio cuando a la prueba le queda una semana o menos. */
+  function tarjetaPrueba() {
+    var a = acceso();
+    if (esSup() || a.nivel !== 'completo' || a.origen !== 'prueba' || a.dias == null || a.dias > 7) return '';
+    return '<div class="card small row nowrap"><span class="grow">⏳ Tu prueba gratis termina ' + (a.dias <= 1 ? '<b>mañana</b>' : 'en <b>' + a.dias + ' días</b>') + '. Después tu información queda guardada y en solo lectura.</span>' +
+      '<button class="btn sutil" style="flex:none" data-act="mas" data-v="suscripcion">Ver</button></div>';
+  }
+  function viewSuscripcion() {
+    var a = acceso();
+    var estado = a.nivel === 'lectura'
+      ? '<div class="banner warn"><b>Tu cuenta está en solo lectura.</b> ' + (a.origen === 'prueba' ? 'Tu prueba gratis terminó.' : 'Tu suscripción terminó.') + ' Tu información está completa y es tuya.</div>'
+      : '<div class="banner ok"><b>' + esc(textoAcceso(a)) + '</b></div>';
+    var activar = NATIVO
+      ? '<p class="muted small">La suscripción se administra en sisifo.mx desde el navegador.</p>'
+      : '<div class="card"><h3 style="margin-top:0">Activar suscripción</h3><p class="small" style="margin:0">Muy pronto podrás activarla aquí mismo, con tarjeta o en OXXO. Si necesitas seguir capturando antes, escríbenos a <b>soporte@sisifo.mx</b> y te ayudamos.</p></div>';
+    return '<h2>Mi suscripción</h2>' + estado +
+      '<div class="card"><h3 style="margin-top:0">Todas las herramientas. Una sola suscripción.</h3>' +
+      '<p class="small">Lista, trabajos, exámenes, calificaciones, boletas, suplentes y modo sin conexión: todo incluido, sin límite de grupos ni de alumnos.</p>' +
+      '<h3>Tu información siempre te pertenece</h3><p class="small" style="margin:0">Si tu suscripción termina, tu cuenta pasa a <b>solo lectura</b>: puedes entrar, ver todo y descargar tus PDF y Excel cuando quieras. Solo se pausa la captura. También puedes borrar tu cuenta en Más → Mi cuenta.</p></div>' +
+      activar;
+  }
+
   // ===================== Guía: pasar trimestres anteriores =====================
   // Lleva de la mano a quien empieza con la app a mitad del ciclo: cada paso abre la pantalla de captura que ya
   // existe y, al guardar, regresa aquí. El avance se calcula con lo capturado; lo que no se puede calcular
@@ -1083,7 +1150,7 @@
     var pAct = periodoDeFecha(hoy);
     if (p && pAct && p.id !== pAct.id) html += '<div class="banner info small row nowrap"><span class="grow">Estás viendo <b>' + esc(p.nombre) + '</b>. Hoy corre <b>' + esc(pAct.nombre) + '</b>.</span><button class="btn" style="min-height:36px;padding:0 12px;flex:none" data-act="ir-periodo-actual">Ver ' + esc(pAct.nombre) + '</button></div>';
 
-    html += tarjetaGuia();
+    html += tarjetaPrueba() + tarjetaGuia();
 
     // --- Hoy ---
     var pHoy = periodoDeFecha(hoy), dow = new Date(hoy + 'T12:00:00').getDay(), hoyHtml;
@@ -1793,6 +1860,7 @@
       case 'diagnostico': return back() + viewDiagnostico();
       case 'admin': return (S.admin.sec ? '' : back()) + viewAdmin(false);
       case 'cuenta': return back() + viewCuenta();
+      case 'suscripcion': return back() + viewSuscripcion();
       case 'grupo': return back() + viewMiGrupo();
       case 'materias': return back() + viewMaterias();
     }
@@ -1808,9 +1876,10 @@
       ['carga', '📥', 'Totales de la libreta', 'Lo que ya tenías registrado antes de la app'],
       ['suplentes', '🧑‍🏫', 'Suplentes', 'Acceso temporal para tus días económicos'],
       ['cuenta', '👤', 'Mi cuenta', 'Nombre, celular, contraseña o borrar la cuenta'],
+      ['suscripcion', '✨', 'Mi suscripción', S.user.rol === 'admin' ? '' : textoAcceso(acceso())],
       ['aviso', '🔒', 'Aviso de privacidad', '']
     ];
-    if (S.user.rol === 'admin') items.push(['admin', '🔐', 'Administración', 'Usuarios y grupos']);
+    if (S.user.rol === 'admin') { items = items.filter(function (i) { return i[0] !== 'suscripcion'; }); items.push(['admin', '🔐', 'Administración', 'Usuarios y grupos']); }
     return '<div class="list menu-list">' + items.map(function (i) {
       return '<div class="item" data-act="mas" data-v="' + i[0] + '"><span class="ic">' + i[1] + '</span><div class="name"><b>' + i[2] + '</b>' + (i[3] ? '<small>' + i[3] + '</small>' : '') + '</div><span>›</span></div>';
     }).join('') + '</div><div style="margin-top:14px"><button class="btn ghost" data-act="logout">Cerrar sesión</button></div>';
@@ -2153,7 +2222,7 @@
       '<div class="row" style="margin-top:18px"><h2 class="grow">Usuarios (' + users.length + ')</h2></div>' +
       '<p class="muted small">Cada docente crea su cuenta desde la pantalla de entrada. Aquí puedes corregir su nombre, su rol o desactivarla.</p>' +
       '<div class="list">' + users.map(function (u) {
-        return '<div class="item clickable" data-act="usuario-editar" data-id="' + u.id + '"><div class="name"><b>' + esc(u.nombre) + '</b><small>' + esc(u.correo || u.usuario) + (u.grupos ? ' · ' + u.grupos + ' grupo(s)' : '') + '</small></div><span class="badge' + (u.activo ? '' : ' off') + '">' + (u.activo ? (u.rol === 'admin' ? 'admin' : u.rol === 'maestro' ? 'Maestro' : 'Maestra') : 'inactivo') + '</span><span>›</span></div>';
+        return '<div class="item clickable" data-act="usuario-editar" data-id="' + u.id + '"><div class="name"><b>' + esc(u.nombre) + '</b><small>' + esc(u.correo || u.usuario) + (u.grupos ? ' · ' + u.grupos + ' grupo(s)' : '') + (u.rol === 'admin' ? '' : ' · ' + esc(licTexto(u.licencia))) + '</small></div><span class="badge' + (u.activo ? '' : ' off') + '">' + (u.activo ? (u.rol === 'admin' ? 'admin' : u.rol === 'maestro' ? 'Maestro' : 'Maestra') : 'inactivo') + '</span><span>›</span></div>';
       }).join('') + '</div>' +
       '<div class="row" style="margin-top:18px"><h2 class="grow">Grupos</h2><button class="btn primary" data-act="grupo-nuevo">+ Grupo</button></div>' +
       '<div class="list">' + S.groups.map(function (g) {
@@ -2162,6 +2231,11 @@
     return html;
   }
 
+  function licTexto(l) {
+    if (!l) return 'solo lectura';
+    var nom = { prueba: 'prueba', cortesia: 'cortesía', stripe: 'pagada', apple: 'pagada (Apple)', google: 'pagada (Google)' }[l.origen] || l.origen;
+    return nom + (l.hasta ? ' hasta ' + fmtDate(iso(new Date(new Date(l.hasta).getTime() - 1))) : ' sin vencimiento');
+  }
   function modalUsuario(u) {
     openModal('<div class="row"><h2 class="grow">Editar usuario</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div><form id="form-usuario" class="stack">' +
       '<div class="small"><span class="muted">Correo:</span> <b>' + esc(u.correo || '—') + '</b>' + (u.telefono ? '<br><span class="muted">Celular:</span> ' + esc(u.telefono) : '') + '<br><span class="muted">Registro:</span> ' + esc(String(u.creado || '').slice(0, 10)) + (u.aceptoAviso ? '' : ' · <span class="muted">no ha aceptado el aviso</span>') + '</div>' +
@@ -2171,6 +2245,7 @@
       '<p class="muted small" style="margin:0">Lo normal es que la docente use “¿Olvidaste tu contraseña?”. Si le pones una, se cierran sus sesiones abiertas.</p>' +
       '<label class="row"><input type="checkbox" name="activo"' + (u.activo ? ' checked' : '') + '> Activo (puede entrar)</label>' +
       '<button class="btn primary block" type="submit">Guardar</button></form>' +
+      (u.rol === 'admin' ? '' : '<div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px"><div class="small" style="margin-bottom:8px"><span class="muted">Licencia:</span> <b>' + esc(licTexto(u.licencia)) + '</b></div><button class="btn block" data-act="usuario-cortesia" data-id="' + u.id + '">Dar o quitar cortesía</button></div>') +
       (u.id !== S.user.id ? '<div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px"><button class="btn danger block" data-act="usuario-eliminar" data-id="' + u.id + '">Eliminar usuario</button></div>' : ''));
     document.getElementById('form-usuario').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -2547,6 +2622,19 @@
     'guia-ocultar': async function () {
       if (!(await Dlg.confirmar({ titulo: '¿Ocultar la guía de Inicio?', texto: 'La encuentras cuando quieras en Más → Pasar mis trimestres.', no: 'Cancelar', si: 'Ocultar' }))) return;
       var v = guiaPref(); v.oculto = true; guiaGuardar(v); render();
+    },
+    'usuario-cortesia': async function (el) {
+      var u = (S.admin.users || []).filter(function (x) { return x.id === el.dataset.id; })[0]; if (!u) return;
+      var fin = (S.data && S.data.periodos && S.data.periodos.length) ? S.data.periodos[S.data.periodos.length - 1].fin : '2027-07-31';
+      var op = await Dlg.elegir({ titulo: 'Cortesía para ' + u.nombre, texto: 'Acceso completo sin pagar (testers, cuenta de revisión, casos especiales).', opciones: [
+        { v: 'ciclo', texto: 'Hasta el fin del ciclo (' + fmtDate(fin) + ')' },
+        { v: 'siempre', texto: 'Sin vencimiento' },
+        { v: 'quitar', texto: 'Quitar cortesía', peligro: true }] });
+      if (!op) return;
+      var p = { id: u.id };
+      if (op === 'ciclo') p.hasta = fin; else if (op === 'quitar') p.quitar = true;
+      try { await api('darCortesia', p); toast(op === 'quitar' ? 'Cortesía quitada' : 'Cortesía activada'); closeModal(); S.admin.users = null; render(); }
+      catch (e) { toast(e.message, true); }
     },
     'ini-riesgo': function () { S.view = 'calificaciones'; S.cal.tab = 'RIESGO'; render(); window.scrollTo(0, 0); },
     'asis-hoy': function () {
