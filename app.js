@@ -1081,6 +1081,7 @@
     var sus = a.pago && a.pago.suscripcion;
     if (a.origen === 'stripe' && sus && sus.estado === 'activa' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual activa';
     if (a.origen === 'stripe' && sus && sus.estado === 'por cancelar' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual hasta el ' + fechaLarga(sus.hasta);
+    if (a.origen === 'stripe' && sus && sus.estado === 'cancelada' && Math.abs(new Date(sus.hasta) - new Date(a.hasta)) < 864e5) return 'Suscripción mensual cancelada · acceso hasta el ' + fechaLarga(a.hasta);
     if (a.origen === 'stripe') return 'Pase de ciclo activo' + (a.hasta ? ' hasta el ' + fechaLarga(a.hasta) : '');
     return 'Suscripción activa' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
   }
