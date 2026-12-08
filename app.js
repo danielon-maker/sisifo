@@ -989,7 +989,7 @@
       '<button class="btn ' + (pago.mensual ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">Pagar con tarjeta u OXXO</button>' +
       '<p class="small muted" style="margin-bottom:0">En OXXO, tu pase se activa cuando pagues en la tienda.</p></div>';
     var activar = NATIVO
-      ? '<p class="muted small">La suscripción se administra en sisifo.mx desde el navegador.</p>'
+      ? ''   // En las apps no se menciona dónde ni cómo pagar (reglas de App Store y Google Play)
       : mensualActiva
         ? '<div class="card"><h3 style="margin-top:0">Suscripción mensual</h3><p class="small">' +
           (sus.estado === 'por cancelar' ? 'Cancelaste la renovación. Tienes acceso hasta el <b>' + esc(fechaLarga(sus.hasta)) + '</b>; después tu cuenta pasa a solo lectura.' : 'Activa. Se renueva sola cada mes con tu tarjeta.') +
