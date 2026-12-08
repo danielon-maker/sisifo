@@ -1141,8 +1141,8 @@
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(pago.precio) + '</b> <span class="small muted">pago único, IVA incluido</span></p>' +
       '<p class="small">Todas las herramientas hasta el ' + esc(finCiclo) + '. Sin renovación automática.' +
       (pago.mensual ? ' Te sale más barato si usas la app más de ' + Math.floor(pago.precio / pago.mensual) + ' meses.' : '') + '</p>' +
-      '<button class="btn ' + (pago.mensual ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">Pagar con tarjeta u OXXO</button>' +
-      '<p class="small muted" style="margin-bottom:0">En OXXO, tu pase se activa cuando pagues en la tienda.</p></div>';
+      '<button class="btn ' + (pago.mensual ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">' + (pago.oxxo ? 'Pagar con tarjeta u OXXO' : 'Pagar con tarjeta') + '</button>' +
+      (pago.oxxo ? '<p class="small muted" style="margin-bottom:0">En OXXO, tu pase se activa cuando pagues en la tienda.</p>' : '') + '</div>';
     var activar = IOS && pago.apple ? suscripcionApple(a, pago)
       : NATIVO
       ? ''   // En Android no se vende dentro de la app ni se menciona dónde pagar (reglas de Google Play)
@@ -1154,7 +1154,7 @@
       : pago.disponible
         ? (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si contratas durante tu prueba no pierdes días: el pase de ciclo cubre hasta julio, y en la mensual el primer cobro llega cuando termina tu prueba.</p>' : '') +
           opciones + '<p class="small muted">Los pagos se hacen en Stripe, una plataforma segura; Sísifo no ve los datos de tu tarjeta.</p>' + portal
-        : '<div class="card"><h3 style="margin-top:0">Activar suscripción</h3><p class="small" style="margin:0">Muy pronto podrás activarla aquí mismo, con tarjeta o en OXXO. Si necesitas seguir capturando antes, escríbenos a <b>soporte@sisifo.mx</b> y te ayudamos.</p></div>';
+        : '<div class="card"><h3 style="margin-top:0">Activar suscripción</h3><p class="small" style="margin:0">Muy pronto podrás activarla aquí mismo con tarjeta. Si necesitas seguir capturando antes, escríbenos a <b>soporte@sisifo.mx</b> y te ayudamos.</p></div>';
     return '<h2>Mi suscripción</h2>' + estado +
       '<div class="card"><h3 style="margin-top:0">Todas las herramientas. Una sola suscripción.</h3>' +
       '<p class="small">Lista, trabajos, exámenes, calificaciones, boletas, suplentes y modo sin conexión: todo incluido, sin límite de grupos ni de alumnos.</p>' +
@@ -3368,7 +3368,7 @@
     S.view = 'mas'; S.mas = 'suscripcion'; render();
     if (r === 'cancelado') return toast('No se hizo ningún cargo');
     if (r === 'portal') { api('me').then(function (u) { S.user = u; saveSession(); render(); }, function () {}); return; }
-    toast('¡Gracias! Si pagaste con tarjeta, tu pase se activa en unos segundos. En OXXO, cuando pagues en la tienda.');
+    toast('¡Gracias! Tu pase se activa en unos segundos' + (S.user && S.user.acceso && S.user.acceso.pago && S.user.acceso.pago.oxxo ? ' (si pagaste en OXXO, cuando pagues en la tienda).' : '.'));
     // El aviso de Stripe llega al servidor unos segundos después del regreso
     [4000, 12000].forEach(function (ms) {
       setTimeout(function () { api('me').then(function (u) { S.user = u; saveSession(); if (S.mas === 'suscripcion') render(); }, function () {}); }, ms);
