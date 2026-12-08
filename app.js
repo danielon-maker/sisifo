@@ -754,11 +754,20 @@
       CAP.widget = window.turnstile.render(el, {
         sitekey: SITEKEY, language: 'es', theme: 'light', appearance: 'interaction-only',
         callback: function (t) {
+          CAP.fallos = 0;
           var w = CAP.esperas; CAP.esperas = [];
           if (w.length) w.forEach(function (f) { f(t); }); else CAP.token = t;
         },
         'expired-callback': function () { CAP.token = null; },
-        'error-callback': function () { CAP.token = null; }
+        // Si falla (pasa a veces dentro de las apps), se reintenta solo un par de veces antes de avisar.
+        'error-callback': function (codigo) {
+          CAP.token = null; CAP.fallos = (CAP.fallos || 0) + 1; CAP.ultimoError = String(codigo || '');
+          if (CAP.fallos <= 2) { setTimeout(function () { try { window.turnstile.reset(CAP.widget); } catch (e) { /* nada */ } }, 1500); return true; }
+          var w = CAP.esperas; CAP.esperas = [];
+          w.forEach(function (f) { f(null); });
+          return true;
+        },
+        'before-interactive-callback': function () { CAP.fallos = 0; }
       });
     }).catch(function (e) { toast(e.message, true); });
   }
@@ -766,9 +775,14 @@
   function tokenCaptcha() {
     if (!SITEKEY) return Promise.resolve(undefined);
     if (CAP.token) { var t = CAP.token; CAP.token = null; return Promise.resolve(t); }
+    if ((CAP.fallos || 0) > 2) { CAP.fallos = 0; renovarCaptcha(); }   // ya había fallado: se intenta de nuevo
     return new Promise(function (ok, mal) {
       var hecho = false;
-      CAP.esperas.push(function (t) { hecho = true; ok(t); });
+      CAP.esperas.push(function (t) {
+        hecho = true;
+        if (t) return ok(t);
+        mal(new Error('La verificación de seguridad falló' + (CAP.ultimoError ? ' (código ' + CAP.ultimoError + ')' : '') + '. Toca "Solución de problemas" o vuelve a intentar en un momento.'));
+      });
       setTimeout(function () { if (!hecho) mal(new Error('Completa la verificación de seguridad (arriba del botón) y vuelve a intentar')); }, 20000);
     });
   }
@@ -955,7 +969,7 @@
     var p = sha256Hex(crudo).then(function (h) { return apple.login({ nonce: h }); })
       .then(function (r) {
         nombre = nombreLimpio(((r.givenName || '') + ' ' + (r.familyName || '')).trim());
-        return tokenCaptcha().catch(function () { return undefined; }).then(function (cap) {
+        return tokenCaptcha().then(function (cap) {
           return sb.auth.signInWithIdToken({ provider: 'apple', token: r.identityToken, nonce: crudo, options: { captchaToken: cap } });
         });
       }, function (e) {
