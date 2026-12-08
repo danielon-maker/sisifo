@@ -472,12 +472,26 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
 .franja-lectura { margin-bottom: 10px; }
 
 /* Entrar con Google o Apple */
-.btn-google, .btn-apple { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; }
+.btn-google, .btn-apple, .btn-correo { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; }
 .btn-google { background: #fff; color: #1f1f1f; border: 1px solid #dadce0; }
 .btn-apple { background: #000; color: #fff; border: 1px solid #000; }
+.btn.cargando { opacity: 1; cursor: progress; }
+.btn-apple.cargando { background: #000; color: #fff; }
+.spinner-btn { width: 18px; height: 18px; border-width: 2px; border-color: currentColor; border-top-color: transparent; opacity: .85; flex: none; }
 :root[data-tema="oscuro"] .btn-google { background: #131314; color: #e3e3e3; border-color: #8e918f; }
 :root[data-tema="oscuro"] .btn-apple { background: #fff; color: #000; border-color: #fff; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema="claro"]) .btn-google { background: #131314; color: #e3e3e3; border-color: #8e918f; }
   :root:not([data-tema="claro"]) .btn-apple { background: #fff; color: #000; border-color: #fff; }
 }
+
+/* Pantalla de inicio de sesión: tres opciones iguales */
+.login-opciones { gap: 10px; margin-top: 16px; }
+.login-opciones .btn, .login-inicio .btn-crear { min-height: 50px; border-radius: 14px; font-size: 1rem; }
+.btn-correo { background: var(--card); color: var(--brand-ink); border: 1px solid var(--line-2); }
+.btn-correo:hover { background: var(--card-2); }
+.btn-crear { background: var(--brand-2); color: var(--brand-ink); border: 1px solid transparent; font-weight: 600; }
+.login-separador { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--fs-sm, .875rem); margin: 6px 0 0; }
+.login-separador::before, .login-separador::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.login-separador span { flex: none; }
+.login-inicio .captcha:empty { display: none; }

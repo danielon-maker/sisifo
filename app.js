@@ -800,8 +800,9 @@
     var pie = '<p class="muted small" style="text-align:center">Al usar la app aceptas el <a href="aviso-privacidad.html" target="_blank">aviso de privacidad</a>.</p>';
     if (m === 'registro') {
       html = '<form class="card stack" id="auth-form" data-modo="registro">' + ISOTIPO + '<h1>Crear cuenta</h1>' +
-        '<p class="muted small">Para docentes.</p>' + botonesSocial() +
-        '<p class="muted small" style="margin-top:0">Con tu correo te mandaremos un enlace para confirmar tu cuenta.</p>' +
+        '<p class="muted small" style="text-align:center;margin-top:0">Para docentes. 30 días gratis.</p>' + botonesSocial() +
+        '<div class="login-separador"><span>o con tu correo</span></div>' +
+        '<p class="muted small" style="margin-top:0">Te mandaremos un enlace para confirmar tu cuenta.</p>' +
         '<label class="field"><span>Nombre completo (nombre y apellidos)</span><input type="text" name="nombre" autocomplete="name" required maxlength="80"></label>' +
         '<label class="field"><span>Soy</span><select name="rol"><option value="maestra">Maestra</option><option value="maestro">Maestro</option></select></label>' +
         '<label class="field"><span>Correo electrónico</span><input type="email" name="correo" autocomplete="email" autocapitalize="none" required value="' + esc(S.authCorreo) + '"></label>' +
@@ -816,26 +817,34 @@
         '<label class="field"><span>Correo electrónico</span><input type="email" name="correo" autocomplete="email" autocapitalize="none" required value="' + esc(S.authCorreo) + '"></label>' +
         htmlCaptcha() + '<button class="btn primary block" type="submit">Enviar enlace</button>' +
         '<p class="muted small">¿Eres suplente? Pídele a la maestra titular una contraseña nueva.</p>' +
-        '<p class="small" style="text-align:center">' + linkAuth('entrar', '‹ Volver a entrar') + '</p></form>';
+        '<p class="small" style="text-align:center">' + linkAuth('correo', '‹ Volver a entrar') + '</p></form>';
     } else if (m === 'revisa') {
       html = '<div class="card stack">' + ISOTIPO + '<h1>Revisa tu correo</h1>' +
         '<p>Te mandamos un enlace a <b>' + esc(S.authCorreo) + '</b>. Ábrelo desde este mismo dispositivo para ' + (S.authRevisa === 'recuperar' ? 'poner tu contraseña nueva.' : 'activar tu cuenta.') + '</p>' +
         '<p class="muted small">Si no llega en unos minutos, revisa la carpeta de spam o correo no deseado.</p>' +
         (S.authRevisa === 'registro' ? htmlCaptcha() + '<button class="btn block" data-act="auth-reenviar">Reenviar el correo</button>' : '') +
-        '<button class="btn ghost block" data-act="auth-modo" data-v="entrar">Ya lo abrí: entrar</button></div>';
+        '<button class="btn ghost block" data-act="auth-modo" data-v="correo">Ya lo abrí: entrar</button></div>';
     } else if (m === 'nueva') {
       html = '<form class="card stack" id="auth-form" data-modo="nueva">' + ISOTIPO + '<h1>Contraseña nueva</h1>' +
         '<label class="field"><span>Contraseña nueva (mínimo 8)</span><input type="password" name="password" autocomplete="new-password" required minlength="8"></label>' +
         '<label class="field"><span>Repítela</span><input type="password" name="password2" autocomplete="new-password" required minlength="8"></label>' +
         '<button class="btn primary block" type="submit">Guardar y entrar</button>' +
         '<p class="small" style="text-align:center">' + linkAuth('entrar', 'Cancelar') + '</p></form>';
-    } else {
-      html = '<form class="card stack" id="auth-form" data-modo="entrar">' + LOGO + '<h1 class="hidden">' + esc(NOMBRE) + '</h1>' + botonesSocial() +
+    } else if (m === 'correo') {
+      html = '<form class="card stack" id="auth-form" data-modo="entrar">' + ISOTIPO + '<h1>Entrar con tu correo</h1>' +
         '<label class="field"><span>Correo (o usuario de suplente)</span><input type="text" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required value="' + esc(S.authCorreo) + '"></label>' +
         '<label class="field"><span>Contraseña</span><input type="password" name="password" autocomplete="current-password" required></label>' +
         htmlCaptcha() + '<button class="btn primary block" type="submit">Entrar</button>' +
-        '<p class="small" style="text-align:center">' + linkAuth('recuperar', '¿Olvidaste tu contraseña?') + '</p>' +
-        '<div style="border-top:1px solid var(--line);padding-top:12px;text-align:center"><p class="small" style="margin:0 0 8px">¿Eres docente y no tienes cuenta?</p><button type="button" class="btn block" data-act="auth-modo" data-v="registro">Crear cuenta</button></div>' + pie + '</form>';
+        '<p class="small" style="text-align:center;margin:0">' + linkAuth('recuperar', '¿Olvidaste tu contraseña?') + '</p>' +
+        '<p class="small" style="text-align:center;margin:0">' + linkAuth('entrar', '‹ Otras formas de entrar') + '</p></form>';
+    } else {
+      // Inicio: tres botones iguales (Apple, Google, correo) y abajo crear cuenta
+      html = '<div class="card stack login-inicio" id="auth-form" data-modo="inicio">' + LOGO + '<h1 class="hidden">' + esc(NOMBRE) + '</h1>' +
+        '<div class="stack login-opciones">' + botonesSocial() +
+        '<button type="button" class="btn block btn-correo" data-act="auth-modo" data-v="correo">' + ICONO_CORREO + 'Continuar con correo</button></div>' +
+        htmlCaptcha() +
+        '<div class="login-separador"><span>¿Eres docente y no tienes cuenta?</span></div>' +
+        '<button type="button" class="btn block btn-crear" data-act="auth-modo" data-v="registro">Crear cuenta gratis</button>' + pie + '</div>';
     }
     $app.innerHTML = '<div class="login">' + html + '</div>';
     var form = document.getElementById('auth-form');
@@ -876,7 +885,7 @@
       btn.disabled = true; btn.textContent = 'Guardando…';
       sb.auth.updateUser({ password: f.password.value }).then(authOk)
         .then(function () { return sb.auth.getSession(); })
-        .then(function (r) { toast('Contraseña guardada'); if (r.data.session) return entrar(r.data.session); S.auth = 'entrar'; render(); })
+        .then(function (r) { toast('Contraseña guardada'); if (r.data.session) return entrar(r.data.session); S.auth = 'correo'; render(); })
         .catch(fallo);
     } else {
       var correoE = correoDeEntrada(f.usuario.value);
@@ -938,9 +947,13 @@
   // Apple (solo iPhone): ventana nativa de Apple; su token se cambia por una sesión de Supabase.
   var REGRESO_APP = 'mx.sisifo.app://auth';
   /** Como busy(), pero sin cambiar el texto del botón (lleva el logo de Google o Apple). */
+  /** Botón ocupado mientras se entra: se desactiva y muestra un círculo de carga con "Entrando…". */
   function ocupado(btn, p) {
-    btn.disabled = true;
-    return p.catch(function (e) { toast(e.message, true); throw e; }).finally(function () { btn.disabled = false; });
+    var antes = btn.innerHTML;
+    btn.disabled = true; btn.classList.add('cargando'); btn.setAttribute('aria-busy', 'true');
+    btn.innerHTML = '<span class="spinner spinner-btn" aria-hidden="true"></span>Entrando…';
+    var fin = function () { btn.disabled = false; btn.classList.remove('cargando'); btn.removeAttribute('aria-busy'); if (btn.isConnected) btn.innerHTML = antes; };
+    return p.then(function (v) { fin(); return v; }, function (e) { fin(); toast(e.message, true); throw e; });
   }
   // Google (y Apple fuera del iPhone): Supabase abre la página del proveedor y regresa con la sesión
   function entrarOAuth(btn, proveedor) {
@@ -1006,11 +1019,12 @@
     });
   }
   escucharRegreso();
+  var ICONO_CORREO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
   function botonesSocial() {
     return '<div class="stack" style="gap:8px">' +
       ('<button type="button" class="btn block btn-apple" data-act="entrar-apple"><svg viewBox="0 0 17 20" width="15" height="18" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.4.8c1.4 0 2.3-1.2 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>Continuar con Apple</button>') +
       '<button type="button" class="btn block btn-google" data-act="entrar-google"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.7l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Continuar con Google</button>' +
-      '<div class="small muted" style="text-align:center;margin:2px 0">o con tu correo</div></div>';
+      '</div>';
   }
 
   // ===================== Grupos =====================
@@ -1125,7 +1139,7 @@
     var P = APPLE.productos || {}, m = P[PROD_APPLE.mensual], c = P[PROD_APPLE.ciclo];
     var precio = function (p) { return p ? esc(p.priceString) : (APPLE.cargando || !APPLE.productos ? '…' : '—'); };
     if (APPLE.productos && !m && !c) return '<div class="card"><p class="small" style="margin:0">Por ahora no se pueden hacer compras. Intenta más tarde.</p>' + restaurar + '</div>';
-    return (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si te suscribes durante tu prueba, el primer cobro de la mensual llega cuando la prueba termina.</p>' : '') +
+    return (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si compras durante tu prueba gratis, el cobro de Apple se hace al confirmar la compra.</p>' : '') +
       '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(m) + '</b> <span class="small muted">al mes</span></p>' +
       '<p class="small">Suscripción de 1 mes que se renueva automáticamente. El cobro se hace a tu cuenta de Apple al confirmar la compra y en cada renovación, salvo que canceles al menos 24 horas antes de que termine el periodo. Puedes cancelarla en Ajustes → tu nombre → Suscripciones.</p>' +
