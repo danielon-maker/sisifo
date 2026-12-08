@@ -948,6 +948,9 @@
     if (a.nivel === 'lectura') return 'Solo lectura';
     if (a.origen === 'prueba') return 'Prueba gratis · ' + (a.dias === 1 ? 'queda 1 día' : 'quedan ' + a.dias + ' días');
     if (a.origen === 'cortesia') return 'Acceso completo' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
+    var sus = a.pago && a.pago.suscripcion;
+    if (a.origen === 'stripe' && sus && sus.estado === 'activa' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual activa';
+    if (a.origen === 'stripe' && sus && sus.estado === 'por cancelar' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual hasta el ' + fechaLarga(sus.hasta);
     if (a.origen === 'stripe') return 'Pase de ciclo activo' + (a.hasta ? ' hasta el ' + fechaLarga(a.hasta) : '');
     return 'Suscripción activa' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
   }
@@ -969,18 +972,32 @@
     var estado = a.nivel === 'lectura'
       ? '<div class="banner warn"><b>Tu cuenta está en solo lectura.</b> ' + (a.origen === 'prueba' ? 'Tu prueba gratis terminó.' : 'Tu suscripción terminó.') + ' Tu información está completa y es tuya.</div>'
       : '<div class="banner ok"><b>' + esc(textoAcceso(a)) + '</b></div>';
-    var pago = a.pago || {}, finCiclo = pago.hasta ? fechaLarga(pago.hasta) : '';
-    var yaPagado = a.origen === 'stripe' && a.nivel === 'completo' && a.hasta && pago.hasta && new Date(a.hasta) >= new Date(pago.hasta);
+    var pago = a.pago || {}, finCiclo = pago.hasta ? fechaLarga(pago.hasta) : '', sus = pago.suscripcion;
+    var mensualActiva = sus && (sus.estado === 'activa' || sus.estado === 'por cancelar') && new Date(sus.hasta) > new Date();
+    var yaPagado = a.origen === 'stripe' && a.nivel === 'completo' && !mensualActiva && a.hasta && pago.hasta && new Date(a.hasta) >= new Date(pago.hasta);
+    var precio = function (n) { return '$' + Number(n).toLocaleString('es-MX'); };
+    var portal = sus && sus.portal ? '<button class="btn block" data-act="suscripcion-portal">' + (mensualActiva ? 'Cambiar tarjeta, ver recibos o cancelar' : 'Ver mis recibos') + '</button>' : '';
+    var opciones = '';
+    if (pago.mensual) opciones += '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
+      '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(pago.mensual) + '</b> <span class="small muted">al mes, IVA incluido</span></p>' +
+      '<p class="small">Se cobra a tu tarjeta cada mes. <b>Cancela cuando quieras</b>: conservas el acceso hasta el final del mes pagado.</p>' +
+      '<button class="btn primary block" data-act="suscripcion-pagar" data-plan="mensual">Suscribirme con tarjeta</button></div>';
+    if (pago.precio) opciones += '<div class="card"><h3 style="margin-top:0">Todo el ciclo</h3>' +
+      '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(pago.precio) + '</b> <span class="small muted">pago único, IVA incluido</span></p>' +
+      '<p class="small">Todas las herramientas hasta el ' + esc(finCiclo) + '. Sin renovación automática.' +
+      (pago.mensual ? ' Te sale más barato si usas la app más de ' + Math.floor(pago.precio / pago.mensual) + ' meses.' : '') + '</p>' +
+      '<button class="btn ' + (pago.mensual ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">Pagar con tarjeta u OXXO</button>' +
+      '<p class="small muted" style="margin-bottom:0">En OXXO, tu pase se activa cuando pagues en la tienda.</p></div>';
     var activar = NATIVO
       ? '<p class="muted small">La suscripción se administra en sisifo.mx desde el navegador.</p>'
-      : yaPagado || a.origen === 'cortesia' ? ''
+      : mensualActiva
+        ? '<div class="card"><h3 style="margin-top:0">Suscripción mensual</h3><p class="small">' +
+          (sus.estado === 'por cancelar' ? 'Cancelaste la renovación. Tienes acceso hasta el <b>' + esc(fechaLarga(sus.hasta)) + '</b>; después tu cuenta pasa a solo lectura.' : 'Activa. Se renueva sola cada mes con tu tarjeta.') +
+          '</p>' + portal + '</div>'
+      : yaPagado || a.origen === 'cortesia' ? portal
       : pago.disponible
-        ? '<div class="card"><h3 style="margin-top:0">Pase de ciclo</h3>' +
-          '<p style="font-size:1.6em;margin:4px 0"><b>$' + Number(pago.precio).toLocaleString('es-MX') + '</b> <span class="small muted">MXN, IVA incluido</span></p>' +
-          '<p class="small">Todas las herramientas hasta el ' + esc(finCiclo) + '. <b>Pago único</b>, sin renovación automática.</p>' +
-          (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si pagas durante tu prueba, no pierdes días: el pase cubre todo el ciclo.</p>' : '') +
-          '<button class="btn primary block" data-act="suscripcion-pagar">Pagar con tarjeta u OXXO</button>' +
-          '<p class="small muted" style="margin-bottom:0">El pago se hace en Stripe, una plataforma segura; Sísifo no ve los datos de tu tarjeta. En OXXO, tu pase se activa cuando pagues en la tienda.</p></div>'
+        ? (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si contratas durante tu prueba no pierdes días: el pase de ciclo cubre hasta julio, y en la mensual el primer cobro llega cuando termina tu prueba.</p>' : '') +
+          opciones + '<p class="small muted">Los pagos se hacen en Stripe, una plataforma segura; Sísifo no ve los datos de tu tarjeta.</p>' + portal
         : '<div class="card"><h3 style="margin-top:0">Activar suscripción</h3><p class="small" style="margin:0">Muy pronto podrás activarla aquí mismo, con tarjeta o en OXXO. Si necesitas seguir capturando antes, escríbenos a <b>soporte@sisifo.mx</b> y te ayudamos.</p></div>';
     return '<h2>Mi suscripción</h2>' + estado +
       '<div class="card"><h3 style="margin-top:0">Todas las herramientas. Una sola suscripción.</h3>' +
@@ -2590,7 +2607,10 @@
       aplicarTema(); render();
     },
     'suscripcion-pagar': function (el) {
-      busy(el, api('iniciarPago').then(function (r) { location.href = r.url; return new Promise(function () {}); }));
+      busy(el, api('iniciarPago', { plan: el.dataset.plan || 'ciclo' }).then(function (r) { location.href = r.url; return new Promise(function () {}); }));
+    },
+    'suscripcion-portal': function (el) {
+      busy(el, api('portalPago').then(function (r) { location.href = r.url; return new Promise(function () {}); }));
     },
     'auth-modo': function (el) { var inp = document.querySelector('#auth-form [name=correo], #auth-form [name=usuario]'); if (inp && inp.value) S.authCorreo = inp.value.trim(); S.auth = el.dataset.v; if (S.auth !== 'nueva' && history.replaceState) history.replaceState(null, '', urlApp()); render(); },
     'auth-reenviar': function (el) {
@@ -3160,13 +3180,14 @@
   } catch (e) { /* ignorar */ }
 
   // Regreso de Stripe (?pago=ok | ?pago=cancelado)
-  var REGRESO_PAGO = (/[?&]pago=(ok|cancelado)/.exec(location.search) || [])[1] || '';
+  var REGRESO_PAGO = (/[?&]pago=(ok|cancelado|portal)/.exec(location.search) || [])[1] || '';
   if (REGRESO_PAGO && history.replaceState) history.replaceState(null, '', urlApp());
   function avisoRegresoPago() {
     if (!REGRESO_PAGO || !S.user) return;
     var r = REGRESO_PAGO; REGRESO_PAGO = '';
     S.view = 'mas'; S.mas = 'suscripcion'; render();
     if (r === 'cancelado') return toast('No se hizo ningún cargo');
+    if (r === 'portal') { api('me').then(function (u) { S.user = u; saveSession(); render(); }, function () {}); return; }
     toast('¡Gracias! Si pagaste con tarjeta, tu pase se activa en unos segundos. En OXXO, cuando pagues en la tienda.');
     // El aviso de Stripe llega al servidor unos segundos después del regreso
     [4000, 12000].forEach(function (ms) {
