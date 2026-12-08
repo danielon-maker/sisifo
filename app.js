@@ -87,6 +87,33 @@
   // Dentro de la app de las tiendas, Capacitor inyecta window.Capacitor con sus complementos nativos.
   var NATIVO = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
   function nativo(nombre) { return NATIVO && window.Capacitor.Plugins ? window.Capacitor.Plugins[nombre] || null : null; }
+  // Compras dentro de la app de iPhone (Apple In-App Purchase). En Android no se vende nada dentro de la app.
+  var IOS = NATIVO && typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() === 'ios';
+  var PROD_APPLE = { mensual: 'mx.sisifo.mensual', ciclo: 'mx.sisifo.ciclo' };
+  var APPLE = { productos: null, cargando: false, error: '' };
+  function compras() { return IOS ? nativo('NativePurchases') : null; }
+  function cargarProductosApple() {
+    var np = compras();
+    if (!np || APPLE.productos || APPLE.cargando) return;
+    APPLE.cargando = true;
+    np.getProducts({ productIdentifiers: [PROD_APPLE.mensual, PROD_APPLE.ciclo] }).then(function (r) {
+      APPLE.productos = {}; (r.products || []).forEach(function (p) { APPLE.productos[p.identifier] = p; });
+    }, function (e) { APPLE.error = (e && e.message) || 'No se pudieron cargar los precios'; })
+      .then(function () { APPLE.cargando = false; if (S.mas === 'suscripcion') render(); });
+  }
+  /** Manda al servidor las compras de Apple para que las confirme con Apple y active la licencia. */
+  function verificarApple(ids) {
+    ids = (ids || []).filter(Boolean);
+    if (!ids.length) return Promise.resolve({ activas: 0 });
+    return api('verificarCompraApple', { transacciones: ids }).then(function (r) {
+      return api('me').then(function (u) { S.user = u; saveSession(); render(); return r; });
+    });
+  }
+  if (IOS) setTimeout(function () {
+    var np = compras();
+    // Renovaciones o compras que terminan después (p. ej. "Pedir permiso para comprar")
+    if (np && np.addListener) np.addListener('transactionUpdated', function (t) { if (S.user && t && t.transactionId) verificarApple([t.transactionId]).catch(function () {}); });
+  }, 0);
   if (NATIVO) document.documentElement.classList.add('nativo');
   function blobABase64(blob) {
     return new Promise(function (ok, mal) {
@@ -967,6 +994,31 @@
     return '<div class="card small row nowrap"><span class="grow">⏳ Tu prueba gratis termina ' + (a.dias <= 1 ? '<b>mañana</b>' : 'en <b>' + a.dias + ' días</b>') + '. Después tu información queda guardada y en solo lectura.</span>' +
       '<button class="btn sutil" style="flex:none" data-act="mas" data-v="suscripcion">Ver</button></div>';
   }
+  /** iPhone: compra con Apple (mensual que se renueva o pase de ciclo). Textos que pide la regla 3.1.2 de App Store. */
+  function suscripcionApple(a, pago) {
+    var restaurar = '<button class="btn sutil block" data-act="apple-restaurar">Restaurar compras</button>';
+    var legal = '<p class="small muted" style="margin-bottom:0">Al comprar aceptas los <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener">Términos de uso (EULA)</a> y el <a href="aviso-privacidad.html" target="_blank" rel="noopener">Aviso de privacidad</a>.</p>';
+    if (pago.appleVigente) {
+      return '<div class="card"><h3 style="margin-top:0">Tu suscripción en iPhone</h3><p class="small">Se administra en los Ajustes de tu iPhone (tu cuenta de Apple). Ahí puedes cambiar de plan o cancelar la renovación.</p>' +
+        '<button class="btn block" data-act="apple-administrar">Administrar suscripción</button>' + restaurar + '</div>';
+    }
+    if (a.nivel === 'completo' && a.origen !== 'prueba') return '<div class="card">' + restaurar + '</div>';
+    cargarProductosApple();
+    var P = APPLE.productos || {}, m = P[PROD_APPLE.mensual], c = P[PROD_APPLE.ciclo];
+    var precio = function (p) { return p ? esc(p.priceString) : (APPLE.cargando || !APPLE.productos ? '…' : '—'); };
+    if (APPLE.productos && !m && !c) return '<div class="card"><p class="small" style="margin:0">Por ahora no se pueden hacer compras. Intenta más tarde.</p>' + restaurar + '</div>';
+    return (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si te suscribes durante tu prueba, el primer cobro de la mensual llega cuando la prueba termina.</p>' : '') +
+      '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
+      '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(m) + '</b> <span class="small muted">al mes</span></p>' +
+      '<p class="small">Suscripción de 1 mes que se renueva automáticamente. El cobro se hace a tu cuenta de Apple al confirmar la compra y en cada renovación, salvo que canceles al menos 24 horas antes de que termine el periodo. Puedes cancelarla en Ajustes → tu nombre → Suscripciones.</p>' +
+      '<button class="btn primary block" data-act="apple-comprar" data-producto="' + PROD_APPLE.mensual + '"' + (m ? '' : ' disabled') + '>Suscribirme</button></div>' +
+      '<div class="card"><h3 style="margin-top:0">Todo el ciclo escolar</h3>' +
+      '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(c) + '</b> <span class="small muted">pago único</span></p>' +
+      '<p class="small">Todas las herramientas hasta el ' + esc(pago.hasta ? fechaLarga(pago.hasta) : '31 de julio') + '. No se renueva automáticamente.</p>' +
+      '<button class="btn block" data-act="apple-comprar" data-producto="' + PROD_APPLE.ciclo + '"' + (c ? '' : ' disabled') + '>Comprar</button></div>' +
+      '<div class="card">' + restaurar + legal + '</div>';
+  }
+
   function viewSuscripcion() {
     var a = acceso();
     var estado = a.nivel === 'lectura'
@@ -988,8 +1040,9 @@
       (pago.mensual ? ' Te sale más barato si usas la app más de ' + Math.floor(pago.precio / pago.mensual) + ' meses.' : '') + '</p>' +
       '<button class="btn ' + (pago.mensual ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">Pagar con tarjeta u OXXO</button>' +
       '<p class="small muted" style="margin-bottom:0">En OXXO, tu pase se activa cuando pagues en la tienda.</p></div>';
-    var activar = NATIVO
-      ? ''   // En las apps no se menciona dónde ni cómo pagar (reglas de App Store y Google Play)
+    var activar = IOS && pago.apple ? suscripcionApple(a, pago)
+      : NATIVO
+      ? ''   // En Android no se vende dentro de la app ni se menciona dónde pagar (reglas de Google Play)
       : mensualActiva
         ? '<div class="card"><h3 style="margin-top:0">Suscripción mensual</h3><p class="small">' +
           (sus.estado === 'por cancelar' ? 'Cancelaste la renovación. Tienes acceso hasta el <b>' + esc(fechaLarga(sus.hasta)) + '</b>; después tu cuenta pasa a solo lectura.' : 'Activa. Se renueva sola cada mes con tu tarjeta.') +
@@ -2609,6 +2662,28 @@
     'suscripcion-pagar': function (el) {
       busy(el, api('iniciarPago', { plan: el.dataset.plan || 'ciclo' }).then(function (r) { location.href = r.url; return new Promise(function () {}); }));
     },
+    'apple-comprar': function (el) {
+      var np = compras(); if (!np) return;
+      busy(el, np.purchaseProduct({ productIdentifier: el.dataset.producto, appAccountToken: S.user.id, quantity: 1 })
+        .then(function (t) { return verificarApple([t && t.transactionId]); }, function (e) {
+          if (/cancel/i.test((e && (e.code || e.message)) || '')) return { cancelada: true };   // la cerró ella: sin aviso
+          throw e;
+        })
+        .then(function (r) {
+          if (r.cancelada) return;
+          if (!r.activas) throw new Error('Tu compra quedó registrada en Apple; si no se activa en unos minutos, toca Restaurar compras.');
+          toast('¡Gracias! Tu suscripción está activa');
+        })).catch(function () {});
+    },
+    'apple-restaurar': function (el) {
+      var np = compras(); if (!np) return;
+      busy(el, np.restorePurchases()
+        .then(function () { return np.getPurchases({}); })
+        .then(function (r) { return verificarApple((r.purchases || []).map(function (t) { return t.transactionId; })); })
+        .then(function (r) { if (!r.activas) throw new Error('No encontramos compras activas de esta cuenta en tu cuenta de Apple.'); }),
+        'Listo, recuperamos tu suscripción').catch(function () {});
+    },
+    'apple-administrar': function () { var np = compras(); if (np && np.manageSubscriptions) np.manageSubscriptions().catch(function () {}); },
     'suscripcion-portal': function (el) {
       busy(el, api('portalPago').then(function (r) { location.href = r.url; return new Promise(function () {}); }));
     },
