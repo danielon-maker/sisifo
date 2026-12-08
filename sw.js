@@ -3,7 +3,7 @@
      o tarda más de 4 segundos, la copia guardada.
    - Fuentes e imágenes: primero la copia guardada.
    - La API, Supabase y otros sitios no pasan por aquí (los datos sin conexión los maneja app.js). */
-var CACHE = 'sisifo-app-21';
+var CACHE = 'sisifo-app-22';
 var BASE = ['./', 'index.html', 'app.js', 'calc.js', 'pegado.js', 'dialogos.js', 'graficas.js', 'styles.css', 'config.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'aviso-privacidad.html', 'marca/logo.webp', 'marca/isotipo.webp', 'marca/icono-192.png', 'marca/favicon-32.png',
   'fuentes/inter-var.woff2'];

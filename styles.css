@@ -495,3 +495,9 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
 .login-separador::before, .login-separador::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .login-separador span { flex: none; }
 .login-inicio .captcha:empty { display: none; }
+
+/* Panel del administrador */
+.panel-barras { display: flex; align-items: flex-end; gap: 2px; height: 90px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.panel-barra { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.panel-barra i { display: block; width: 100%; min-height: 2px; background: var(--brand, #123B50); border-radius: 2px 2px 0 0; }
+.panel-admin h3 { margin: 20px 0 8px; }

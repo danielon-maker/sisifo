@@ -2428,6 +2428,7 @@
     var volver = sinGrupo ? '<button class="btn ghost" data-act="admin-salir" style="margin-bottom:8px">‹ Grupos</button>' : '';
     if (S.admin.sec === 'calendarios') return '<button class="btn ghost" data-act="admin-sec" data-v="" style="margin-bottom:8px">‹ Administración</button>' + viewCalendarios();
     if (S.admin.sec === 'solicitudes') return '<button class="btn ghost" data-act="admin-sec" data-v="" style="margin-bottom:8px">‹ Administración</button>' + viewSolicitudes();
+    if (S.admin.sec === 'panel') return '<button class="btn ghost" data-act="admin-sec" data-v="" style="margin-bottom:8px">‹ Administración</button>' + viewPanel();
     if (!S.admin.users) {
       api('listUsers').then(function (u) { S.admin.users = u; render(); }).catch(function (e) { toast(e.message, true); });
       return volver + '<div class="loading"><div class="spinner"></div>Cargando…</div>';
@@ -2435,6 +2436,7 @@
     var users = S.admin.users;
     var html = volver +
       '<div class="list menu-list">' +
+      '<div class="item" data-act="admin-sec" data-v="panel"><span class="ic">📊</span><div class="name"><b>Panel</b><small>Docentes, uso, suscripciones y tamaño de la base</small></div><span>›</span></div>' +
       '<div class="item" data-act="admin-sec" data-v="calendarios"><span class="ic">📅</span><div class="name"><b>Calendarios SEP</b><small>Periodos y días sin clase de cada ciclo escolar</small></div><span>›</span></div>' +
       '<div class="item" data-act="admin-sec" data-v="solicitudes"><span class="ic">🏫</span><div class="name"><b>Escuelas que no aparecen</b><small>Solicitudes de las docentes</small></div><span>›</span></div></div>' +
       '<div class="row" style="margin-top:18px"><h2 class="grow">Usuarios (' + users.length + ')</h2></div>' +
@@ -2447,6 +2449,37 @@
         return '<div class="item clickable" data-act="grupo-editar" data-id="' + g.id + '"><div class="name"><b>' + esc(g.nombre) + '</b><small>' + [g.escuela, g.ciclo, g.maestra || 'Sin docente asignado'].filter(Boolean).map(esc).join(' · ') + '</small></div>' + (g.activo ? '' : '<span class="badge off">Inactivo</span>') + '<span>›</span></div>';
       }).join('') + '</div>';
     return html;
+  }
+
+  // Panel del administrador: números de la app (se recalcula cada vez que se abre)
+  function viewPanel() {
+    if (!S.admin.panel) {
+      api('adminPanel').then(function (r) { S.admin.panel = r; render(); }).catch(function (e) { toast(e.message, true); });
+      return '<div class="loading"><div class="spinner"></div>Calculando…</div>';
+    }
+    var p = S.admin.panel, c = p.cuentas, u = p.uso;
+    var stat = function (n, t) { return '<div class="stat"><b>' + esc(String(n)) + '</b><span>' + esc(t) + '</span></div>'; };
+    var nomProv = { email: 'Correo', google: 'Google', apple: 'Apple' };
+    var nomLic = { prueba: 'En prueba gratis', cortesia: 'Cortesía', stripe: 'Pagan en web (Stripe)', apple: 'Pagan en iPhone (Apple)', google: 'Pagan en Android (Google)' };
+    var pagan = p.licencias.filter(function (l) { return ['stripe', 'apple', 'google'].indexOf(l.origen) >= 0; }).reduce(function (a, l) { return a + l.n; }, 0);
+    // Altas de los últimos 30 días, una barra por día
+    var dias = [], porDia = {};
+    p.altas.forEach(function (a) { porDia[a.dia] = a.n; });
+    for (var i = 29; i >= 0; i--) { var d = new Date(Date.now() - i * 864e5); dias.push(iso(d)); }
+    var max = Math.max.apply(null, dias.map(function (d) { return porDia[d] || 0; }).concat([1]));
+    var barras = '<div class="panel-barras" role="img" aria-label="Altas por día en los últimos 30 días">' + dias.map(function (d) {
+      var n = porDia[d] || 0;
+      return '<div class="panel-barra" title="' + esc(fmtDate(d)) + ': ' + n + '"><i style="height:' + Math.round(n / max * 100) + '%"></i></div>';
+    }).join('') + '</div><div class="row small muted"><span class="grow">' + esc(fmtDate(dias[0])) + '</span><span>hoy</span></div>';
+    var lista = function (filas) { return '<div class="list">' + filas.map(function (f) { return '<div class="item"><div class="name">' + esc(f[0]) + '</div><b class="tnum">' + esc(String(f[1])) + '</b></div>'; }).join('') + '</div>'; };
+    return '<div class="panel-admin"><div class="row"><h2 class="grow">Panel</h2><button class="btn ghost" data-act="panel-actualizar">Actualizar</button></div>' +
+      '<h3>Docentes</h3><div class="stats">' + stat(c.total, 'cuentas') + stat(c.nuevas7, 'nuevas en 7 días') + stat(c.nuevas30, 'nuevas en 30 días') + stat(pagan, 'pagan hoy') + '</div>' +
+      '<h3>Uso (capturaron algo)</h3><div class="stats">' + stat(u.activas1, 'hoy y ayer') + stat(u.activas7, 'últimos 7 días') + stat(u.activas30, 'últimos 30 días') + stat(u.capturas7, 'capturas en 7 días') + '</div>' +
+      '<h3>Altas por día</h3>' + barras +
+      '<h3>Suscripción vigente</h3>' + (p.licencias.length ? lista(p.licencias.map(function (l) { return [nomLic[l.origen] || l.origen, l.n]; })) : '<p class="muted small">Nadie con licencia vigente.</p>') +
+      '<h3>Cómo entran</h3>' + lista(p.proveedores.map(function (x) { return [nomProv[x.proveedor] || x.proveedor, x.n]; })) +
+      '<h3>Datos</h3>' + lista([['Grupos activos', p.grupos.grupos], ['Alumnos activos', p.grupos.alumnos], ['Tamaño de la base', p.baseMB + ' MB de 8,192 MB (plan Pro)'], ['Cuentas desactivadas', c.inactivas]]) +
+      '<p class="muted small">Calculado el ' + esc(new Date(p.generado).toLocaleString('es-MX')) + ' · "Uso" cuenta a quien registró algo (asistencia, trabajos, calificaciones…), no a quien solo abrió la app.</p></div>';
   }
 
   function licTexto(l) {
@@ -3336,7 +3369,8 @@
         S.dirty = false; S.calEdit = null; S.admin.calendarios = null; render();
       });
     },
-    'admin-sec': function (el) { if (!confirmLeave()) return; S.admin.sec = el.dataset.v || null; S.admin.solicitudes = null; S.calEdit = null; S.admin.calendarios = null; render(); window.scrollTo(0, 0); },
+    'panel-actualizar': function () { S.admin.panel = null; render(); },
+    'admin-sec': function (el) { if (!confirmLeave()) return; S.admin.sec = el.dataset.v || null; S.admin.solicitudes = null; S.admin.panel = null; S.calEdit = null; S.admin.calendarios = null; render(); window.scrollTo(0, 0); },
     'mat-agregar': function () { S.matEdit.push({ nombre: '', corto: '', activo: true }); S.dirty = true; render(); },
     'mat-mover': function (el) {
       var i = Number(el.dataset.i), j = i + Number(el.dataset.d), L = S.matEdit;
