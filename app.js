@@ -1,4 +1,4 @@
-/* Sísifo — frontend (GitHub Pages). Cuentas con Supabase Auth (vendor/supabase.js); SheetJS se carga solo al exportar. */
+/* Sísifo — frontend (GitHub Pages). Cuentas con Supabase Auth (vendor/supabase.js); ExcelJS (vendor) se carga solo al exportar. */
 (function () {
   'use strict';
   var CFG = window.APP_CONFIG || {};
@@ -2676,22 +2676,107 @@
   }
 
   // ===================== Exportar a Excel =====================
-  function loadSheetJS() {
-    if (window.XLSX) return Promise.resolve();
+  // ExcelJS (vendor/exceljs.min.js, se carga solo al exportar): permite colores, bordes, anchos y formato de números.
+  function loadExcelJS() {
+    if (window.ExcelJS) return Promise.resolve();
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-      s.onload = res; s.onerror = function () { rej(new Error('No se pudo cargar el exportador')); };
+      s.src = 'vendor/exceljs.min.js';
+      s.onload = res; s.onerror = function () { rej(new Error('No se pudo cargar el exportador; revisa tu conexión')); };
       document.head.appendChild(s);
     });
+  }
+
+  // Colores de la marca (sin "#", en ARGB como los pide Excel)
+  var XL = {
+    marca: 'FF123B50', marcaClara: 'FFE1ECF1', marcaMuyClara: 'FFF0F5F7', ambar: 'FFE99A43', ambarClaro: 'FFFCEBD7',
+    tinta: 'FF1B2A33', gris: 'FF5B6770', linea: 'FFD9D2C3', blanco: 'FFFFFFFF',
+    bajo: 'FFFBE9E7', bajoTinta: 'FFB3261E', medio: 'FFFDF1D6', medioTinta: 'FF8A5A00', alto: 'FFE4F2EA', altoTinta: 'FF1F7A55'
+  };
+  var xlRelleno = function (c) { return { type: 'pattern', pattern: 'solid', fgColor: { argb: c } }; };
+  var xlBorde = { top: { style: 'thin', color: { argb: XL.linea } }, left: { style: 'thin', color: { argb: XL.linea } }, bottom: { style: 'thin', color: { argb: XL.linea } }, right: { style: 'thin', color: { argb: XL.linea } } };
+  // Banda de calificación, igual que la distribución de la app: ≤6.49 → 6, 6.5–8.99 → 7-8, ≥9 → 9-10
+  function xlBanda(v) {
+    if (typeof v !== 'number' || isNaN(v)) return null;
+    var r = Math.round(v * 10 + 1e-9) / 10;
+    return r < 6.5 ? ['bajo', 'bajoTinta'] : r < 9 ? ['medio', 'medioTinta'] : ['alto', 'altoTinta'];
+  }
+
+  /**
+   * Hoja con formato: título, subtítulo, encabezados y filas.
+   * cols: [{ t: 'Encabezado', w: ancho, tipo: 'num'|'cal'|'texto'|'entero', fuerte: bool }]
+   */
+  function xlHoja(wb, nombre, o) {
+    var ws = wb.addWorksheet(nombre, {
+      properties: { tabColor: { argb: o.tab || XL.marca }, defaultRowHeight: 18 },
+      pageSetup: { orientation: 'landscape', paperSize: 1, fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true,
+        margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } },
+      headerFooter: { oddFooter: '&L&8Sísifo · sisifo.mx&R&8Página &P de &N' },
+      views: [{ state: 'frozen', xSplit: o.fijarCols || 2, ySplit: 4, showGridLines: false }]
+    });
+    var n = o.cols.length;
+    ws.columns = o.cols.map(function (c) { return { width: c.w || 12 }; });
+    // Título
+    ws.mergeCells(1, 1, 1, n);
+    var t = ws.getCell(1, 1);
+    t.value = o.titulo;
+    t.font = { name: 'Calibri', size: 14, bold: true, color: { argb: XL.blanco } };
+    t.fill = xlRelleno(XL.marca);
+    t.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    ws.getRow(1).height = 28;
+    // Subtítulo
+    ws.mergeCells(2, 1, 2, n);
+    var st = ws.getCell(2, 1);
+    st.value = o.subtitulo || '';
+    st.font = { name: 'Calibri', size: 10, italic: true, color: { argb: XL.gris } };
+    st.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    ws.getRow(2).height = 18;
+    ws.getRow(3).height = 6;
+    // Encabezados
+    var h = ws.getRow(4);
+    o.cols.forEach(function (c, i) {
+      var cel = h.getCell(i + 1);
+      cel.value = c.t;
+      cel.font = { name: 'Calibri', size: 10, bold: true, color: { argb: c.fuerte ? XL.tinta : XL.marca } };
+      cel.fill = xlRelleno(c.fuerte ? XL.ambarClaro : XL.marcaClara);
+      cel.alignment = { vertical: 'middle', horizontal: i < (o.fijarCols || 2) && c.tipo === 'texto' ? 'left' : 'center', wrapText: true };
+      cel.border = xlBorde;
+    });
+    h.height = o.altoEncabezado || 42;
+    ws.pageSetup.printTitlesRow = '4:4';
+    // Filas
+    o.filas.forEach(function (fila, k) {
+      var r = ws.getRow(5 + k);
+      var cebra = k % 2 === 1;
+      fila.forEach(function (v, i) {
+        var c = o.cols[i] || {}, cel = r.getCell(i + 1);
+        cel.value = v === '' || v == null ? null : v;
+        cel.border = xlBorde;
+        cel.font = { name: 'Calibri', size: 11, bold: !!c.fuerte, color: { argb: XL.tinta } };
+        cel.alignment = { vertical: 'middle', horizontal: c.tipo === 'texto' ? 'left' : 'center' };
+        if (cebra) cel.fill = xlRelleno(XL.marcaMuyClara);
+        if (c.fuerte) cel.fill = xlRelleno(XL.ambarClaro);
+        if (typeof v === 'number' && (c.tipo === 'num' || c.tipo === 'cal')) cel.numFmt = '0.0';
+        if (c.tipo === 'cal') {
+          var b = xlBanda(v);
+          if (b) { cel.fill = xlRelleno(XL[b[0]]); cel.font = { name: 'Calibri', size: 11, bold: true, color: { argb: XL[b[1]] } }; }
+        }
+        if (v === 'Faltó') cel.font = { name: 'Calibri', size: 10, italic: true, color: { argb: XL.bajoTinta } };
+      });
+      r.height = 18;
+    });
+    return ws;
   }
 
   function exportar() {
     var p = periodo();
     var R = Calc.calcular(S.data, p.id);
     var g = S.data.grupo;
-    loadSheetJS().then(function () {
-      var wb = XLSX.utils.book_new();
+    var toastCargando = setTimeout(function () { toast('Preparando el Excel…'); }, 400);
+    loadExcelJS().then(function () {
+      clearTimeout(toastCargando);
+      var wb = new ExcelJS.Workbook();
+      wb.creator = 'Sísifo'; wb.created = new Date();
       var usadas = {};
       var nombreHoja = function (n) {
         var base = String(n).toUpperCase().replace(/[\\\/\?\*\[\]:]/g, ' ').trim().slice(0, 28) || 'HOJA', k = base, i = 2;
@@ -2699,42 +2784,87 @@
         usadas[k] = true; return k;
       };
       var r2 = function (n) { return n == null ? '' : Math.round(n * 100) / 100; };
+      var hoy = new Date();
+      var fechaHoy = hoy.getDate() + ' de ' + ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][hoy.getMonth()] + ' de ' + hoy.getFullYear();
+      var escuela = S.data.escuela ? S.data.escuela.nombre + (S.data.escuela.cct ? ' · CCT ' + S.data.escuela.cct : '') : '';
+      var subtitulo = [escuela, 'Grupo ' + g.nombre + (g.ciclo ? ' · Ciclo ' + g.ciclo : ''), 'Descargado el ' + fechaHoy].filter(Boolean).join('   ·   ');
+      var colsAlumno = [{ t: '#', w: 5, tipo: 'entero' }, { t: 'ALUMNO', w: 34, tipo: 'texto' }];
+
       // Resumen
-      var res = [['CALIFICACIONES ' + p.nombre + ' — ' + g.nombre + ' ' + (g.ciclo || '')], [S.data.escuela ? S.data.escuela.nombre + (S.data.escuela.cct ? ' · CCT ' + S.data.escuela.cct : '') : ''], ['# LISTA', 'ALUMNO'].concat(CAMPOS().map(function (c) { return c.largo; })).concat(['PROMEDIO'])];
-      R.alumnos.forEach(function (f) { res.push([f.alumno.num, f.alumno.nombre].concat(CAMPOS().map(function (c) { return r2(f.campos[c.id].cal); })).concat([r2(f.promedio)])); });
-      res.push([], ['DISTRIBUCIÓN', '', 'CAL 6', 'CAL 7-8', 'CAL 9-10', 'PROMEDIO']);
-      CAMPOS().forEach(function (c) { var d = R.resumen[c.id]; res.push([c.largo, '', d.bajo, d.medio, d.alto, r2(d.promedio)]); });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(res), nombreHoja('RESUMEN ' + p.nombre));
-      // Una hoja por campo, mismo formato que el Excel original
+      var colsRes = colsAlumno.concat(CAMPOS().map(function (c) { return { t: c.largo, w: 15, tipo: 'cal' }; })).concat([{ t: 'PROMEDIO', w: 12, tipo: 'cal', fuerte: true }]);
+      var filasRes = R.alumnos.map(function (f) { return [f.alumno.num, f.alumno.nombre].concat(CAMPOS().map(function (c) { return r2(f.campos[c.id].cal); })).concat([r2(f.promedio)]); });
+      var ws = xlHoja(wb, nombreHoja('RESUMEN ' + p.nombre), { titulo: 'Calificaciones · ' + p.nombre, subtitulo: subtitulo, cols: colsRes, filas: filasRes, tab: XL.ambar, altoEncabezado: 48 });
+      // Distribución debajo
+      var fila0 = 5 + filasRes.length + 1;
+      var titD = ws.getRow(fila0);
+      ['DISTRIBUCIÓN', '', 'CAL 6', 'CAL 7-8', 'CAL 9-10', 'PROMEDIO'].forEach(function (v, i) {
+        var cel = titD.getCell(i + 1); cel.value = v || null;
+        cel.font = { name: 'Calibri', size: 10, bold: true, color: { argb: XL.marca } };
+        cel.fill = xlRelleno(XL.marcaClara); cel.border = xlBorde;
+        cel.alignment = { vertical: 'middle', horizontal: i < 2 ? 'left' : 'center' };
+      });
+      ws.mergeCells(fila0, 1, fila0, 2);
+      titD.getCell(3).fill = xlRelleno(XL.bajo); titD.getCell(3).font = { name: 'Calibri', size: 10, bold: true, color: { argb: XL.bajoTinta } };
+      titD.getCell(4).fill = xlRelleno(XL.medio); titD.getCell(4).font = { name: 'Calibri', size: 10, bold: true, color: { argb: XL.medioTinta } };
+      titD.getCell(5).fill = xlRelleno(XL.alto); titD.getCell(5).font = { name: 'Calibri', size: 10, bold: true, color: { argb: XL.altoTinta } };
+      titD.height = 20;
+      CAMPOS().forEach(function (c, k) {
+        var d = R.resumen[c.id], fr = fila0 + 1 + k, r = ws.getRow(fr);
+        [c.largo, null, d.bajo, d.medio, d.alto, d.promedio == null ? null : r2(d.promedio)].forEach(function (v, i) {
+          var cel = r.getCell(i + 1); cel.value = v; cel.border = xlBorde;
+          cel.font = { name: 'Calibri', size: 11, bold: i === 5, color: { argb: XL.tinta } };
+          cel.alignment = { vertical: 'middle', horizontal: i < 2 ? 'left' : 'center' };
+          if (i === 5 && typeof v === 'number') cel.numFmt = '0.0';
+        });
+        ws.mergeCells(fr, 1, fr, 2);
+        r.height = 18;
+      });
+
+      // Una hoja por campo formativo
       CAMPOS().forEach(function (c) {
         var pc = R.porCampo[c.id];
-        var rows = [['CAMPO FORMATIVO DE ' + c.largo + ' — ' + p.nombre],
-          ['# LISTA', 'ALUMNO', 'REACTIVOS', 'ACIERTOS', 'CALIFICACIÓN', 'EXAMEN ' + pctEf(g.pesos.examen, c.id), 'TRABAJOS REALIZADOS (de ' + pc.posibles + ')', 'TRABAJOS ' + pctEf(g.pesos.trabajos, c.id), 'ASISTENCIAS (de ' + R.posiblesAsis + ')', 'ASISTENCIA ' + pctEf(g.pesos.asistencia, c.id), 'DISCIPLINA (de ' + g.disciplinaMax + ')', 'DISCIPLINA ' + pctEf(g.pesos.disciplina, c.id)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { return [k.nombre.toUpperCase() + ' (de ' + k.max + ')', k.nombre.toUpperCase() + ' ' + pctEf(k.peso, c.id)]; }))).concat(['PROMEDIO'])];
-        R.alumnos.forEach(function (f) {
+        var cols = colsAlumno.concat([
+          { t: 'REACTIVOS', w: 10, tipo: 'entero' }, { t: 'ACIERTOS', w: 10, tipo: 'entero' }, { t: 'CALIF. EXAMEN', w: 11, tipo: 'cal' }, { t: 'EXAMEN\n' + pctEf(g.pesos.examen, c.id), w: 11, tipo: 'num' },
+          { t: 'TRABAJOS\n(de ' + pc.posibles + ')', w: 11, tipo: 'entero' }, { t: 'TRABAJOS\n' + pctEf(g.pesos.trabajos, c.id), w: 11, tipo: 'num' },
+          { t: 'ASISTENCIAS\n(de ' + R.posiblesAsis + ')', w: 12, tipo: 'entero' }, { t: 'ASISTENCIA\n' + pctEf(g.pesos.asistencia, c.id), w: 11, tipo: 'num' },
+          { t: 'DISCIPLINA\n(de ' + g.disciplinaMax + ')', w: 11, tipo: 'entero' }, { t: 'DISCIPLINA\n' + pctEf(g.pesos.disciplina, c.id), w: 11, tipo: 'num' }
+        ]).concat([].concat.apply([], conceptosDe(c.id).map(function (k) {
+          return [{ t: k.nombre.toUpperCase() + '\n(de ' + k.max + ')', w: 12, tipo: 'num' }, { t: k.nombre.toUpperCase() + '\n' + pctEf(k.peso, c.id), w: 12, tipo: 'num' }];
+        }))).concat([{ t: 'CALIFICACIÓN', w: 13, tipo: 'cal', fuerte: true }]);
+        var filas = R.alumnos.map(function (f) {
           var x = f.campos[c.id];
-          rows.push([f.alumno.num, f.alumno.nombre, x.examen.reactivos == null ? '' : x.examen.reactivos, x.examen.aciertos == null ? '' : x.examen.aciertos,
+          return [f.alumno.num, f.alumno.nombre, x.examen.reactivos == null ? '' : x.examen.reactivos, x.examen.aciertos == null ? '' : x.examen.aciertos,
             x.examen.cal == null ? 'Faltó' : r2(x.examen.cal), r2(x.examen.pts), x.trabajos.hechos, r2(x.trabajos.pts), f.asis.asistio, r2(x.asistencia.pts),
-            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat([r2(x.cal)]));
+            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat([r2(x.cal)]);
         });
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), nombreHoja(c.nombre));
+        xlHoja(wb, nombreHoja(c.nombre), { titulo: c.largo + ' · ' + p.nombre, subtitulo: subtitulo, cols: cols, filas: filas });
       });
+
       // Diagnóstico
       var diag = Calc.resultadosExamen(S.data, 'diagnostico');
       var ix = Calc.indexar(S.data);
-      var drows = [['RESULTADOS EXAMEN DIAGNÓSTICO'], ['# LISTA', 'ALUMNO'].concat([].concat.apply([], CAMPOS().map(function (c) { return [c.nombre + ' REACTIVOS', 'ACIERTOS', 'CALIFICACIÓN']; })))];
-      alumnosActivos().forEach(function (a) {
+      var colsD = colsAlumno.concat([].concat.apply([], CAMPOS().map(function (c) {
+        return [{ t: c.nombre + '\nREACTIVOS', w: 11, tipo: 'entero' }, { t: c.nombre + '\nACIERTOS', w: 11, tipo: 'entero' }, { t: c.nombre + '\nCALIFICACIÓN', w: 13, tipo: 'cal' }];
+      })));
+      var filasD = alumnosActivos().map(function (a) {
         var row = [a.num, a.nombre];
         CAMPOS().forEach(function (c) {
           var ex = diag[c.id].examen, ac = ex ? (ix.resultados[ex.id] || {})[a.id] : null;
           row.push(ex ? ex.reactivos : '', ac == null ? '' : ac, ex && ac != null ? r2(ac / ex.reactivos * 10) : 'Faltó');
         });
-        drows.push(row);
+        return row;
       });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(drows), nombreHoja('DIAGNÓSTICO'));
+      xlHoja(wb, nombreHoja('DIAGNÓSTICO'), { titulo: 'Examen diagnóstico', subtitulo: subtitulo, cols: colsD, filas: filasD, tab: XL.gris, altoEncabezado: 48 });
+
       var nombreXlsx = 'Registro_' + g.nombre.replace(/[^\w]+/g, '_') + '_' + p.nombre.replace(/[^\w]+/g, '_') + '.xlsx';
-      if (NATIVO) return compartirArchivoNativo(XLSX.write(wb, { type: 'base64', bookType: 'xlsx' }), nombreXlsx, 'Registro ' + g.nombre);
-      XLSX.writeFile(wb, nombreXlsx);
-    }).catch(function (e) { toast(e.message, true); });
+      return wb.xlsx.writeBuffer().then(function (buf) {
+        var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        if (NATIVO) return blobABase64(blob).then(function (b64) { return compartirArchivoNativo(b64, nombreXlsx, 'Registro ' + g.nombre); });
+        var url = URL.createObjectURL(blob), a = document.createElement('a');
+        a.href = url; a.download = nombreXlsx; document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 2000);
+      });
+    }).catch(function (e) { clearTimeout(toastCargando); toast(e.message || 'No se pudo generar el Excel', true); });
   }
 
   // ===================== Eventos =====================
