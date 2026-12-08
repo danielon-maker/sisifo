@@ -9,5 +9,5 @@ window.APP_CONFIG = {
   // corre en la región más cercana a la maestra y cada consulta cruza el continente: 3.7 s vs 0.3 s).
   API_URL: 'https://kbxgwvkmbhvgqccdrcqd.supabase.co/functions/v1/api?forceFunctionRegion=ca-central-1',
   // Cloudflare → Turnstile → Site Key (pública). Vacío = sin CAPTCHA.
-  TURNSTILE_SITEKEY: '0x4AAAAAAGdRWquxO5tGQCBO'
+  TURNSTILE_SITEKEY: ''   // apagado: Cloudflare falla dentro de las apps (código 600010); protegen los límites de Supabase
 };
