@@ -632,6 +632,7 @@
     if ((!S.token && !S.modoLocal) || !S.user) return renderLogin();
     if (S.grupoId && Q.refrescar[S.grupoId] && !S.dirty && !S.loading && !Q.corriendo) setTimeout(despuesDeEnviar, 0);
     if (S.user && !S.user.aceptoAviso) return renderAviso();
+    if (S.user && S.user.completarNombre) return renderCompletarNombre();
     if (!S.groupsLoaded) return renderShell('<div class="loading"><div class="spinner"></div>Cargando tus grupos…</div>', false);
     if (!S.grupoId || S.view === 'grupos') return renderShell(viewGrupos(), false);
     if (S.loading || !S.data) return renderShell('<div class="loading"><div class="spinner"></div>Cargando grupo…</div>', true);
@@ -785,7 +786,8 @@
     var pie = '<p class="muted small" style="text-align:center">Al usar la app aceptas el <a href="aviso-privacidad.html" target="_blank">aviso de privacidad</a>.</p>';
     if (m === 'registro') {
       html = '<form class="card stack" id="auth-form" data-modo="registro">' + ISOTIPO + '<h1>Crear cuenta</h1>' +
-        '<p class="muted small">Para docentes. Te mandaremos un correo para confirmar tu cuenta.</p>' +
+        '<p class="muted small">Para docentes.</p>' + botonesSocial() +
+        '<p class="muted small" style="margin-top:0">Con tu correo te mandaremos un enlace para confirmar tu cuenta.</p>' +
         '<label class="field"><span>Nombre completo (nombre y apellidos)</span><input type="text" name="nombre" autocomplete="name" required maxlength="80"></label>' +
         '<label class="field"><span>Soy</span><select name="rol"><option value="maestra">Maestra</option><option value="maestro">Maestro</option></select></label>' +
         '<label class="field"><span>Correo electrónico</span><input type="email" name="correo" autocomplete="email" autocapitalize="none" required value="' + esc(S.authCorreo) + '"></label>' +
@@ -814,7 +816,7 @@
         '<button class="btn primary block" type="submit">Guardar y entrar</button>' +
         '<p class="small" style="text-align:center">' + linkAuth('entrar', 'Cancelar') + '</p></form>';
     } else {
-      html = '<form class="card stack" id="auth-form" data-modo="entrar">' + LOGO + '<h1 class="hidden">' + esc(NOMBRE) + '</h1>' +
+      html = '<form class="card stack" id="auth-form" data-modo="entrar">' + LOGO + '<h1 class="hidden">' + esc(NOMBRE) + '</h1>' + botonesSocial() +
         '<label class="field"><span>Correo (o usuario de suplente)</span><input type="text" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required value="' + esc(S.authCorreo) + '"></label>' +
         '<label class="field"><span>Contraseña</span><input type="password" name="password" autocomplete="current-password" required></label>' +
         htmlCaptcha() + '<button class="btn primary block" type="submit">Entrar</button>' +
@@ -894,6 +896,102 @@
         render();
       });
     });
+  }
+
+  /** Quien entró con Google o Apple sin nombre completo: lo escribe una vez (y si es maestra o maestro). */
+  function renderCompletarNombre() {
+    var sugerido = S.user.nombre && RE_NOMBRE.test(S.user.nombre) ? S.user.nombre : '';
+    $app.innerHTML = '<div class="login"><form class="card stack" id="form-nombre">' + ISOTIPO +
+      '<h2 style="text-align:center">¿Cómo te llamas?</h2>' +
+      '<p class="small muted">Tu nombre aparece en los documentos que descargas y en el acceso de tus suplentes.</p>' +
+      '<label class="field"><span>Nombre completo (nombre y apellidos)</span><input type="text" name="nombre" autocomplete="name" required maxlength="80" value="' + esc(sugerido) + '"></label>' +
+      '<label class="field"><span>Soy</span><select name="rol"><option value="maestra">Maestra</option><option value="maestro"' + (S.user.rol === 'maestro' ? ' selected' : '') + '>Maestro</option></select></label>' +
+      '<button class="btn primary block" type="submit">Continuar</button>' +
+      '<button class="btn ghost block" type="button" data-act="logout">Salir</button></form></div>';
+    document.getElementById('form-nombre').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = e.target, nombre = nombreLimpio(f.nombre.value);
+      if (!RE_NOMBRE.test(nombre)) return toast('Escribe tu nombre completo (nombre y apellidos), solo con letras', true);
+      busy(f.querySelector('button[type=submit]'), api('updateProfile', { nombre: nombre, rol: f.rol.value })).then(function (r) {
+        S.user.nombre = r.nombre; S.user.rol = r.rol; S.user.completarNombre = false; saveSession(); render();
+      }).catch(function () {});
+    });
+  }
+
+  // ===================== Entrar con Google o Apple =====================
+  // Web: Supabase lleva a Google y regresa a la app con la sesión en la dirección.
+  // Apps: se abre el navegador seguro del sistema y Google regresa a mx.sisifo.app://auth (ver escucharRegreso).
+  // Apple (solo iPhone): ventana nativa de Apple; su token se cambia por una sesión de Supabase.
+  var REGRESO_APP = 'mx.sisifo.app://auth';
+  /** Como busy(), pero sin cambiar el texto del botón (lleva el logo de Google o Apple). */
+  function ocupado(btn, p) {
+    btn.disabled = true;
+    return p.catch(function (e) { toast(e.message, true); throw e; }).finally(function () { btn.disabled = false; });
+  }
+  function entrarConGoogle(btn) {
+    var opciones = { redirectTo: NATIVO ? REGRESO_APP : urlApp(), queryParams: { prompt: 'select_account' }, skipBrowserRedirect: NATIVO };
+    var p = sb.auth.signInWithOAuth({ provider: 'google', options: opciones }).then(authOk).then(function (d) {
+      if (!NATIVO) return new Promise(function () {});   // el navegador ya se fue a Google
+      var nav = nativo('Browser');
+      if (!nav) throw new Error('Actualiza la app para entrar con Google');
+      return nav.open({ url: d.url, presentationStyle: 'popover' });
+    });
+    ocupado(btn, p).catch(function () {});
+  }
+  function sha256Hex(texto) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto)).then(function (b) {
+      return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    });
+  }
+  function entrarConApple(btn) {
+    var apple = nativo('AppleLogin'); if (!apple) return;
+    var crudo = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    var nombre = '';
+    var p = sha256Hex(crudo).then(function (h) { return apple.login({ nonce: h }); })
+      .then(function (r) {
+        nombre = nombreLimpio(((r.givenName || '') + ' ' + (r.familyName || '')).trim());
+        return tokenCaptcha().catch(function () { return undefined; }).then(function (cap) {
+          return sb.auth.signInWithIdToken({ provider: 'apple', token: r.identityToken, nonce: crudo, options: { captchaToken: cap } });
+        });
+      }, function (e) {
+        if (/cancel/i.test((e && (e.code || e.message)) || '')) return { cancelado: true };
+        throw e;
+      })
+      .then(function (r) {
+        if (r.cancelado) return;
+        var d = authOk(r);
+        return entrar(d.session).then(function () {
+          // Apple solo da el nombre la primera vez: si llegó y falta en el perfil, se guarda.
+          if (S.user && S.user.completarNombre && RE_NOMBRE.test(nombre)) {
+            return api('updateProfile', { nombre: nombre }).then(function (u) { S.user.nombre = u.nombre; S.user.completarNombre = u.completarNombre; saveSession(); render(); });
+          }
+        });
+      });
+    ocupado(btn, p).catch(function () { renovarCaptcha(); });
+  }
+  /** En las apps: Google regresa a mx.sisifo.app://auth#access_token=…&refresh_token=… */
+  function escucharRegreso() {
+    var app = nativo('App'); if (!app) return;
+    app.addListener('appUrlOpen', function (ev) {
+      var url = (ev && ev.url) || '';
+      if (url.indexOf(REGRESO_APP) !== 0) return;
+      var nav = nativo('Browser'); if (nav) nav.close().catch(function () {});
+      var datos = {};
+      (url.split('#')[1] || url.split('?')[1] || '').split('&').forEach(function (par) {
+        var i = par.indexOf('='); if (i > 0) datos[decodeURIComponent(par.slice(0, i))] = decodeURIComponent(par.slice(i + 1).replace(/\+/g, ' '));
+      });
+      if (datos.error_description || datos.error) return toast(datos.error_description || 'No se pudo entrar con Google', true);
+      if (!datos.access_token || !datos.refresh_token) return;
+      sb.auth.setSession({ access_token: datos.access_token, refresh_token: datos.refresh_token }).then(authOk)
+        .then(function (d) { return entrar(d.session); }).catch(function (e) { toast(e.message, true); });
+    });
+  }
+  escucharRegreso();
+  function botonesSocial() {
+    return '<div class="stack" style="gap:8px">' +
+      (IOS ? '<button type="button" class="btn block btn-apple" data-act="entrar-apple"><svg viewBox="0 0 17 20" width="15" height="18" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8s2 .8 3.4.8c1.4 0 2.3-1.2 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.3 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>Continuar con Apple</button>' : '') +
+      '<button type="button" class="btn block btn-google" data-act="entrar-google"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.3 0-11.6-4.1-13.5-9.7l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>Continuar con Google</button>' +
+      '<div class="small muted" style="text-align:center;margin:2px 0">o con tu correo</div></div>';
   }
 
   // ===================== Grupos =====================
@@ -2687,6 +2785,8 @@
     'suscripcion-portal': function (el) {
       busy(el, api('portalPago').then(function (r) { location.href = r.url; return new Promise(function () {}); }));
     },
+    'entrar-google': function (el) { entrarConGoogle(el); },
+    'entrar-apple': function (el) { entrarConApple(el); },
     'auth-modo': function (el) { var inp = document.querySelector('#auth-form [name=correo], #auth-form [name=usuario]'); if (inp && inp.value) S.authCorreo = inp.value.trim(); S.auth = el.dataset.v; if (S.auth !== 'nueva' && history.replaceState) history.replaceState(null, '', urlApp()); render(); },
     'auth-reenviar': function (el) {
       busy(el, tokenCaptcha().then(function (cap) {

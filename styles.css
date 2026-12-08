@@ -470,3 +470,14 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
 
 /* Suscripción: franja de solo lectura */
 .franja-lectura { margin-bottom: 10px; }
+
+/* Entrar con Google o Apple */
+.btn-google, .btn-apple { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; }
+.btn-google { background: #fff; color: #1f1f1f; border: 1px solid #dadce0; }
+.btn-apple { background: #000; color: #fff; border: 1px solid #000; }
+:root[data-tema="oscuro"] .btn-google { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+:root[data-tema="oscuro"] .btn-apple { background: #fff; color: #000; border-color: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) .btn-google { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+  :root:not([data-tema="claro"]) .btn-apple { background: #fff; color: #000; border-color: #fff; }
+}
