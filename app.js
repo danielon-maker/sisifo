@@ -178,6 +178,11 @@
   var DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   var MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   function fmtDate(f) { if (!f) return ''; var d = new Date(f + 'T12:00:00'); return DIAS[d.getDay()] + ' ' + d.getDate() + ' ' + MESES[d.getMonth()]; }
+  function textoFecha(f) { return f ? fmtDate(f) + ' ' + f.slice(0, 4) : 'Elegir día'; }
+  // Botón + campo oculto: en iPhone un <input type="date"> abre además el calendario del sistema.
+  function campoFecha(valor, attrs) {
+    return '<button type="button" class="btn grow" data-act="fecha-abrir">' + esc(textoFecha(valor)) + '</button><input type="hidden" value="' + valor + '" ' + attrs + '>';
+  }
   function fmt1(n) { return n == null || isNaN(n) ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
   function nivel(c) { if (c == null) return ''; c = Calc.redondear(c); return c < 6.5 ? 'g-bajo' : c < 9 ? 'g-medio' : 'g-alto'; } // mismo número que se muestra
   function gradeHtml(c) { return '<span class="g ' + nivel(c) + '">' + fmt1(c) + '</span>'; }
@@ -677,7 +682,7 @@
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
     $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + (withNav ? franjaLectura() : '') + (withNav && S.data ? franjaGuia() : '') + content + '</main>' + nav);
     montarCaptcha();
-    $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state').forEach(function (el) { el.disabled = true; });
+    $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state, .solo-lectura .field button[data-act="fecha-abrir"]').forEach(function (el) { el.disabled = true; });
   }
 
   // ===================== Cuenta: entrar, registro y contraseña =====================
@@ -1470,7 +1475,7 @@
 
     var html = '<div class="card"><div class="row nowrap">' +
       '<button class="icon-btn" data-act="asis-dia" data-d="-1">‹</button>' +
-      '<input type="date" class="grow" value="' + f + '" data-change="asis-fecha" min="' + (S.data.periodos[0] ? S.data.periodos[0].inicio : '') + '" max="' + today() + '">' +
+      campoFecha(f, 'data-change="asis-fecha" min="' + (S.data.periodos[0] ? S.data.periodos[0].inicio : '') + '" max="' + today() + '"') +
       '<button class="icon-btn" data-act="asis-dia" data-d="1">›</button></div>' +
       '<div class="muted small" style="margin-top:6px">' + esc(fmtDate(f)) + ' · ' + (p ? esc(p.nombre) : 'Fuera de los periodos configurados') +
       (f > today() || dow === 0 || dow === 6 || !p || sinClase ? '' : A.saved ? (misItems().some(function (x) { return x.clave === 'dia|' + S.grupoId + '|' + f; }) ? ' · <b style="color:var(--warn)">Guardada en el celular, por subir</b>' : ' · <b style="color:var(--ok)">Guardada</b>') : ' · <b style="color:var(--warn)">Sin capturar</b>') + '</div></div>';
@@ -1563,7 +1568,7 @@
     var head = '<div class="row" style="margin-bottom:8px"><button class="btn ghost" data-act="trab-volver">‹ Volver</button></div>';
     var opciones = (E.campo ? '' : '<option value="" selected disabled>Elige la materia</option>') + CAMPOS().map(function (c) { return '<option value="' + c.id + '"' + (c.id === E.campo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('');
     var html = '<div class="card stack"><label class="field"><span>Materia</span><select data-input="trab-campo">' + opciones + '</select></label><label class="field"><span>Nombre de la actividad</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
-      '<label class="field"><span>Fecha</span><input type="date" data-input="trab-fecha" value="' + E.fecha + '"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '') + '></label></div>' +
+      '<div class="field"><span>Fecha</span><div class="row nowrap">' + campoFecha(E.fecha, 'data-input="trab-fecha"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '')) + '</div></div></div>' +
       '<p class="muted small hint-editar">Todos inician como “Entregó”. Toca para cambiar: Entregó → No → Medio.</p>' +
       '<div class="row" style="margin-bottom:10px"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span><button class="btn" data-act="trab-todos">Todos entregaron</button></div>' +
       '<div class="list">' + alumnosActivos().map(function (a) {
@@ -3422,7 +3427,8 @@
       if (navigator.clipboard) navigator.clipboard.writeText(S.credTexto).then(ok, manual);
       else manual();
     },
-    'grupo-editar': function (el) { modalGrupo(S.groups.filter(function (g) { return g.id === el.dataset.id; })[0]); }
+    'grupo-editar': function (el) { modalGrupo(S.groups.filter(function (g) { return g.id === el.dataset.id; })[0]); },
+    'fecha-abrir': function (el) { if (window.Dlg) abrirCalendario(el.nextElementSibling); }
   };
 
   document.addEventListener('click', function (e) {
@@ -3434,8 +3440,8 @@
   });
 
   // ===================== Calendario propio =====================
-  // Los <input type="date"> quedan de solo lectura (así no abre el calendario del sistema) y al tocarlos se abre el
-  // de Sísifo: en Lista y Trabajos no deja elegir fines de semana y marca con un punto los días que ya tienen lista.
+  // Lista y Trabajos usan campoFecha() (botón + campo oculto). Los demás <input type="date"> quedan de solo lectura
+  // y al tocarlos se abre el mismo calendario de Sísifo. En Lista y Trabajos no deja elegir fines de semana y marca con un punto los días que ya tienen lista.
   function prepararFechas(raiz) {
     Array.prototype.forEach.call((raiz || document).querySelectorAll('input[type="date"]:not([data-cal])'), function (i) {
       i.readOnly = true; i.dataset.cal = '1'; i.setAttribute('inputmode', 'none');
@@ -3448,7 +3454,7 @@
     var habil = function (f) { var d = new Date(f + 'T12:00:00').getDay(); return d !== 0 && d !== 6; };
     var lista = inp.dataset.change === 'asis-fecha', trab = inp.dataset.input === 'trab-fecha';
     var conLista = function (f) { return !!(ix.asis[f] && Object.keys(ix.asis[f]).length); };
-    var etiqueta = inp.closest('label');
+    var etiqueta = inp.closest('label, .field');
     inp.dataset.abriendo = '1';
     Dlg.fecha({
       valor: inp.value || null, min: inp.min || null, max: inp.max || null,
@@ -3521,7 +3527,7 @@
     if (!k) return;
     S.dirty = true;
     if (k === 'trab-titulo') S.trab.editing.titulo = t.value;
-    else if (k === 'trab-fecha') S.trab.editing.fecha = t.value;
+    else if (k === 'trab-fecha') { S.trab.editing.fecha = t.value; t.previousElementSibling.textContent = textoFecha(t.value); }
     else if (k === 'trab-campo') S.trab.editing.campo = t.value;
     else if (k === 'ex-reactivos') S.ex.reactivos = t.value;
     else if (k === 'ex-aciertos') {
