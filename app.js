@@ -229,7 +229,7 @@
   function confirmLeave() {
     if (!S.dirty) return true;
     var repetir = accionActual;
-    Dlg.confirmar({ titulo: 'Tienes cambios sin guardar', texto: 'Si sales ahora, se pierde lo que no has guardado.', no: 'Seguir editando', si: 'Salir sin guardar', peligro: true })
+    Dlg.confirmar({ titulo: 'Tienes cambios sin guardar', texto: 'Si sales ahora, se pierde lo que no has guardado.', no: 'Seguir editando', si: 'Salir sin guardar', peligro: true, sinHistorial: Hist.adelante })
       .then(function (salir) { if (salir) { S.dirty = false; if (repetir) repetir(); } });
     return false;
   }
@@ -750,7 +750,7 @@
   // Cada ventana abierta (modal o diálogo) agrega una entrada encima de la de su vista, con ven = 1, 2…
   // i y ven: posición y ventanas de la entrada actual. volver: el cambio viene de un botón "‹ volver".
   // esperando: se movió el historial desde aquí solo para ajustarlo. viajando: se repite un Atrás ya confirmado.
-  var Hist = { i: 0, ven: 0, listo: false, reemplazar: false, volver: false, esperando: false, viajando: false, turno: null };
+  var Hist = { i: 0, ven: 0, listo: false, reemplazar: false, volver: false, esperando: false, viajando: false, adelante: false, turno: null };
 
   function vistaActual() {
     var view = S.grupoId ? S.view : 'grupos';
@@ -777,7 +777,8 @@
   function sincronizarVentanas() {
     var st = history.state;
     if (Hist.esperando || Hist.viajando || !st || !st.v) return;
-    var hay = st.ven || 0, debe = ventanasAbiertas();
+    // El aviso que sale con Adelante no agrega entrada: borraría el historial al que se quiere avanzar
+    var hay = st.ven || 0, debe = ventanasAbiertas() - (Dlg.sinHistorial() ? 1 : 0);
     if (debe < hay) { Hist.esperando = true; history.go(debe - hay); return; }
     for (var n = hay + 1; n <= debe; n++) history.pushState({ v: st.v, i: ++Hist.i, prev: st.prev, ven: n }, '');
     Hist.ven = debe;
@@ -854,7 +855,8 @@
         Hist.esperando = true;
         history.go(-pasos);
         accionActual = function () { Hist.viajando = true; history.go(st.i - history.state.i); };
-        try { confirmLeave(); } finally { accionActual = null; }
+        Hist.adelante = pasos > 0;
+        try { confirmLeave(); } finally { accionActual = null; Hist.adelante = false; }
         return;
       }
       anotar(); Hist.reemplazar = true;

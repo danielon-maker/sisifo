@@ -7,6 +7,7 @@
  *   Dlg.elegir({ titulo, texto, opciones: [{v, texto, peligro}] }) → Promise<v|null>
  *   Dlg.copiar({ titulo, texto })                                → muestra un texto listo para copiar
  *   Dlg.fecha({ valor, min, max, permitido(f)→bool, marca(f)→'ok'|'mal'|'libre'|'', titulo }) → Promise<'AAAA-MM-DD'|null>
+ *   Dlg.sinHistorial()                                           → el diálogo abierto no agrega entrada al historial
  *   Dlg.abierto() / Dlg.cerrar()                                 → para el botón Atrás de Android
  */
 (function (global) {
@@ -73,9 +74,11 @@
 
   function confirmar(o) {
     o = typeof o === 'string' ? { texto: o } : o;
-    return abrir(cabeza(o) + botones(o.no || 'Cancelar', o.si || 'Aceptar', o.peligro), function (dlg) {
+    var p = abrir(cabeza(o) + botones(o.no || 'Cancelar', o.si || 'Aceptar', o.peligro), function (dlg) {
       alClic(dlg, function (r) { terminar(r === 'si'); });
-    }).then(function (v) { return v === true; });
+    });
+    if (o.sinHistorial) capa.dataset.sinHistorial = '1';
+    return p.then(function (v) { return v === true; });
   }
 
   function escribir(o) {
@@ -194,6 +197,6 @@
 
   global.Dlg = {
     confirmar: confirmar, escribir: escribir, pedir: pedir, elegir: elegir, copiar: copiar, fecha: fecha,
-    abierto: function () { return !!resolver; }, cerrar: function () { terminar(null); }
+    abierto: function () { return !!resolver; }, sinHistorial: function () { return !!(capa && capa.dataset.sinHistorial); }, cerrar: function () { terminar(null); }
   };
 })(typeof window !== 'undefined' ? window : this);
