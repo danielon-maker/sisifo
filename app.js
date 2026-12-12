@@ -213,9 +213,10 @@
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, isError ? 4500 : 2200);
   }
 
-  function openModal(html) { document.getElementById('modal-card').innerHTML = conIconos(html); document.getElementById('modal').hidden = false; }
+  function openModal(html) { document.getElementById('modal-card').innerHTML = conIconos(html); document.getElementById('modal').hidden = false; programarHistorial(); }
   function closeModal() {
     document.getElementById('modal').hidden = true;
+    programarHistorial();
     if (Q.refrescar[S.grupoId]) setTimeout(despuesDeEnviar, 0);
   }
   document.getElementById('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
@@ -746,8 +747,10 @@
   // Solo en la web: en la app de tiendas el botón Atrás de Android tiene su propio manejo. La vista va en
   // history.state y la dirección no cambia, así que recargar nunca da 404.
   var HISTORIAL = !NATIVO && !!(window.history && history.pushState);
-  // i: posición de la entrada que se ve en pantalla. volver: el cambio viene de un botón "‹ volver".
-  var Hist = { i: 0, listo: false, reemplazar: false, volver: false, esperando: false };
+  // Cada ventana abierta (modal o diálogo) agrega una entrada encima de la de su vista, con ven = 1, 2…
+  // i y ven: posición y ventanas de la entrada actual. volver: el cambio viene de un botón "‹ volver".
+  // esperando: se movió el historial desde aquí solo para ajustarlo. viajando: se repite un Atrás ya confirmado.
+  var Hist = { i: 0, ven: 0, listo: false, reemplazar: false, volver: false, esperando: false, viajando: false, turno: null };
 
   function vistaActual() {
     var view = S.grupoId ? S.view : 'grupos';
@@ -757,10 +760,35 @@
   }
   function claveVista(v) { return [v.view, v.mas, v.id, v.sec].join('|'); }
 
+  function ventanasAbiertas() { return (document.getElementById('modal').hidden ? 0 : 1) + (Dlg.abierto() ? 1 : 0); }
+  function cerrarVentanaDeArriba() {
+    if (Dlg.abierto()) return Dlg.cerrar();
+    // En el buscador de escuelas, Atrás regresa al formulario del grupo sin perder lo escrito
+    if (document.querySelector('#modal [data-act="escuela-volver"]')) return actions['escuela-volver']();
+    closeModal();
+  }
+
+  /** Iguala las entradas del historial con las ventanas abiertas. Espera un momento: cerrar una y abrir otra no cuenta. */
+  function programarHistorial() {
+    if (!HISTORIAL) return;
+    clearTimeout(Hist.turno);
+    Hist.turno = setTimeout(sincronizarVentanas, 0);
+  }
+  function sincronizarVentanas() {
+    var st = history.state;
+    if (Hist.esperando || Hist.viajando || !st || !st.v) return;
+    var hay = st.ven || 0, debe = ventanasAbiertas();
+    if (debe < hay) { Hist.esperando = true; history.go(debe - hay); return; }
+    for (var n = hay + 1; n <= debe; n++) history.pushState({ v: st.v, i: ++Hist.i, prev: st.prev, ven: n }, '');
+    Hist.ven = debe;
+  }
+
   /** Se llama después de pintar: agrega una entrada solo si la vista cambió. */
   function registrarVista() {
-    if (!HISTORIAL || Hist.esperando) return;
+    if (!HISTORIAL || Hist.esperando || Hist.viajando) return;
     var v = vistaActual(), k = claveVista(v), st = history.state, volver = Hist.volver;
+    // Antes de anotar otra vista se quitan las entradas de ventanas que quedaron encima
+    if (st && st.v && st.ven && (!Hist.listo || Hist.reemplazar || claveVista(st.v) !== k)) { Hist.esperando = true; history.go(-st.ven); return; }
     Hist.volver = false;
     if (!st || !st.v || !Hist.listo || Hist.reemplazar) {
       Hist.listo = true; Hist.i = st && st.v ? st.i : 0;
@@ -771,6 +799,8 @@
       Hist.i = st.i + 1;
       history.pushState({ v: v, i: Hist.i, prev: claveVista(st.v) }, '');
     }
+    Hist.ven = history.state.ven || 0;
+    if (ventanasAbiertas() !== Hist.ven) programarHistorial();
   }
 
   function irAVista(v) {
@@ -799,21 +829,35 @@
 
   if (HISTORIAL) {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    document.addEventListener('dlg-cambio', programarHistorial);
     window.addEventListener('popstate', function (e) {
       var st = e.state;
+      Hist.viajando = false;
       if (!st || !st.v) { Hist.esperando = false; return; }
-      if (Hist.esperando) { Hist.esperando = false; Hist.i = st.i; registrarVista(); return; }
+      var anotar = function () { Hist.i = st.i; Hist.ven = st.ven || 0; };
+      if (Hist.esperando) { Hist.esperando = false; anotar(); registrarVista(); programarHistorial(); return; }
+      // Con una ventana abierta, Atrás solo la cierra; si saltó más allá de su vista, se regresa a ella
+      if (ventanasAbiertas() && st.i < Hist.i) {
+        var base = Hist.i - Hist.ven;
+        if (st.i < base) { Hist.esperando = true; history.go(base - st.i); } else anotar();
+        cerrarVentanaDeArriba();
+        programarHistorial();
+        return;
+      }
       if (!S.user || (!S.token && !S.modoLocal) || S.auth === 'nueva' || !S.groupsLoaded || !S.user.aceptoAviso || S.user.completarNombre) return;
-      if (st.i === Hist.i) return;   // es el regreso de abajo: la pantalla ya está en esta entrada
+      if (st.i === Hist.i) return;
+      // Misma vista (por ejemplo, Adelante hacia una ventana ya cerrada): no se vuelve a armar la pantalla
+      if (claveVista(st.v) === claveVista(vistaActual())) { anotar(); programarHistorial(); return; }
       var pasos = st.i - Hist.i;
       if (S.dirty) {
         // El navegador ya se movió: se regresa y se pregunta; si elige salir, se vuelve a mover
+        Hist.esperando = true;
         history.go(-pasos);
-        accionActual = function () { history.go(pasos); };
+        accionActual = function () { Hist.viajando = true; history.go(st.i - history.state.i); };
         try { confirmLeave(); } finally { accionActual = null; }
         return;
       }
-      Hist.i = st.i; Hist.reemplazar = true;
+      anotar(); Hist.reemplazar = true;
       try { irAVista(st.v); } finally { Hist.reemplazar = false; }
     });
   }

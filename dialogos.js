@@ -34,6 +34,7 @@
     });
     return new Promise(function (ok) {
       resolver = ok;
+      document.dispatchEvent(new Event('dlg-cambio'));
       if (alAbrir) alAbrir(capa.querySelector('.dlg'));
       var f = capa.querySelector('[data-foco]') || capa.querySelector('.dlg');
       setTimeout(function () { try { f.focus(); } catch (x) { /* nada */ } }, 30);
@@ -51,6 +52,7 @@
   function terminar(valor) {
     var ok = resolver, c = capa;
     resolver = null; capa = null;
+    document.dispatchEvent(new Event('dlg-cambio'));
     if (c) {
       c.classList.remove('abierto');
       setTimeout(function () { if (c.parentNode) c.parentNode.removeChild(c); }, 180);
