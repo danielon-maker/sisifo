@@ -417,6 +417,7 @@ tr.clickable { cursor: pointer; }
     --vidrio-fondo: rgba(255, 255, 255, .42); --vidrio-fondo-fuerte: rgba(255, 255, 255, .75);
     --vidrio-borde: rgba(255, 255, 255, .7); --vidrio-brillo: rgba(255, 255, 255, .9);
     --vidrio-linea: rgba(18, 59, 80, .08);
+    --vidrio-ventana: rgba(250, 248, 243, .84);
     --vidrio-sombra: 0 8px 28px rgba(18, 59, 80, .14);
     --vidrio-radio: 22px;
     --fondo-ambar: rgba(233, 154, 67, .45); --fondo-petroleo: rgba(36, 98, 127, .22);
@@ -427,6 +428,7 @@ tr.clickable { cursor: pointer; }
     --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
     --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
     --vidrio-linea: rgba(255, 255, 255, .09);
+    --vidrio-ventana: rgba(17, 37, 50, .86);
     --vidrio-sombra: 0 10px 30px rgba(0, 0, 0, .45);
     --fondo-ambar: rgba(233, 154, 67, .22); --fondo-petroleo: rgba(93, 142, 166, .2);
     --fondo-arte: .3;
@@ -437,6 +439,7 @@ tr.clickable { cursor: pointer; }
       --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
       --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
       --vidrio-linea: rgba(255, 255, 255, .09);
+      --vidrio-ventana: rgba(17, 37, 50, .86);
       --vidrio-sombra: 0 10px 30px rgba(0, 0, 0, .45);
       --fondo-ambar: rgba(233, 154, 67, .22); --fondo-petroleo: rgba(93, 142, 166, .2);
       --fondo-arte: .3;
@@ -641,5 +644,40 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
     html:not(.nativo) .topbar::before,
     html:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); }
     html:not(.nativo) .bottomnav button.nav-mas.active { background: var(--brand-2); border-color: var(--brand-ink); }
+  }
+}
+
+/* ===================== Liquid Glass: ventanas y calendario (solo web) =====================
+   Más opaco que las tarjetas: detrás hay otra pantalla oscurecida y el texto no debe depender de ella.
+   El desenfoque va solo en la ventana, no en lo que lleva dentro. */
+@media screen {
+  html:not(.nativo) :is(.modal-card, .dlg) { background: var(--vidrio-ventana); border: 1px solid var(--vidrio-borde);
+    box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
+    -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
+
+  /* Botones: los mismos que en las tarjetas. Rojo y sutil conservan su color */
+  html:not(.nativo) :is(.modal-card, .dlg) .btn { border-radius: 999px; }
+  html:not(.nativo) :is(.modal-card, .dlg) .btn:where(:not(.rojo, .sutil)) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde);
+    box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .1); }
+  html:not(.nativo) :is(.modal-card, .dlg) .btn:where(:not(.rojo, .sutil)):hover { background: var(--vidrio-solido); }
+  html:not(.nativo) :is(.modal-card, .dlg) :is(.btn.primary, .btn.accent) { background: var(--accent); color: var(--on-accent); border-color: transparent;
+    font-weight: 700; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 6px 16px rgba(233, 154, 67, .35); }
+  html:not(.nativo) :is(.modal-card, .dlg) :is(.btn.primary, .btn.accent):hover { background: var(--accent-hover); }
+  html:not(.nativo) .modal-card .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+  html:not(.nativo) .modal-card .btn.ghost:hover { background: var(--vidrio-fondo-fuerte); }
+  html:not(.nativo) .modal-card :is(.btn.danger, .btn.danger:hover) { background: var(--bad-bg); }
+  html:not(.nativo) :is(.modal-card, .dlg) .icon-btn { border-radius: 50%; background: var(--vidrio-fondo-fuerte); border: 1px solid var(--vidrio-borde); }
+  html:not(.nativo) :is(.modal-card, .dlg) :is(.btn, .icon-btn):disabled { box-shadow: none; }
+
+  /* Calendario: los días que no se pueden elegir se siguen leyendo */
+  html:not(.nativo) .cal-dias .dia:disabled { color: color-mix(in srgb, var(--muted) 65%, transparent); }
+
+  /* Foco del teclado: contorno aparte, también en campos y días del calendario */
+  html:not(.nativo) :is(.modal-card, .dlg) :is(button, a, input, select, textarea):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
+
+  /* Sin desenfoque */
+  html.sin-desenfoque:not(.nativo) :is(.modal-card, .dlg) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html:not(.nativo) :is(.modal-card, .dlg) { background: var(--vidrio-solido); }
   }
 }
