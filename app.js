@@ -3456,13 +3456,14 @@
     var conLista = function (f) { return !!(ix.asis[f] && Object.keys(ix.asis[f]).length); };
     var conTrabajo = {};
     if (trab) S.data.actividades.forEach(function (a) { conTrabajo[a.fecha] = true; });
+    var primeraLista = Object.keys(ix.asis).sort()[0]; // antes de este día no se marca en rojo
     // Punto de cada día: 'ok' verde, 'mal' rojo, 'libre' amarillo o '' sin marca.
     var marca = function (f) {
       if (!habil(f)) return '';
       if (ix.sinClase[f]) return 'libre';
       if (trab) return conTrabajo[f] ? 'ok' : '';
       if (conLista(f)) return 'ok';
-      return f <= today() && periodoDeFecha(f) ? 'mal' : '';
+      return primeraLista && f >= primeraLista && f <= today() && periodoDeFecha(f) ? 'mal' : '';
     };
     var punto = function (clase, texto) { return '<span><i class="' + clase + '"></i>' + texto + '</span>'; };
     var etiqueta = inp.closest('label, .field');
