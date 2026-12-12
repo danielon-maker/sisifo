@@ -163,6 +163,11 @@
     } catch (e) { /* versión sin SystemBars */ }
   }
   aplicarTema();
+  // Efecto vidrio (solo web): Automático y Encendido piden el desenfoque; Apagado pone .sin-desenfoque.
+  // Si el navegador no lo soporta, styles.css ya usa las superficies casi opacas.
+  function vidrioGuardado() { try { return localStorage.getItem('sisifo_vidrio') || 'auto'; } catch (e) { return 'auto'; } }
+  function aplicarVidrio() { document.documentElement.classList.toggle('sin-desenfoque', vidrioGuardado() === 'no'); }
+  aplicarVidrio();
   if (window.matchMedia) {
     var mq = window.matchMedia('(prefers-color-scheme: dark)');
     var alCambiar = function () { if (temaGuardado() === 'auto') { aplicarTema(); if (S.token && S.user) render(); } };
@@ -2579,12 +2584,19 @@
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="carga-guardar">Guardar totales</button></div></div>';
   }
 
+  function htmlSegmentos(accion, nombre, actual, op) {
+    return '<div class="segmented" role="group" aria-label="' + nombre + '">' + op.map(function (o) {
+      return '<button type="button" data-act="' + accion + '" data-v="' + o[0] + '" class="' + (actual === o[0] ? 'active' : '') + '" aria-pressed="' + (actual === o[0]) + '">' + o[1] + '</button>';
+    }).join('') + '</div>';
+  }
   function htmlApariencia() {
-    var t = temaGuardado();
-    var op = [['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']];
-    return '<h2>Apariencia</h2><div class="card stack"><div class="segmented" role="group" aria-label="Apariencia">' + op.map(function (o) {
-        return '<button type="button" data-act="tema" data-v="' + o[0] + '" class="' + (t === o[0] ? 'active' : '') + '" aria-pressed="' + (t === o[0]) + '">' + o[1] + '</button>';
-      }).join('') + '</div><p class="small muted" style="margin:0">Automático sigue el modo claro u oscuro de tu celular o computadora.</p></div>';
+    return '<h2>Apariencia</h2><div class="card stack apariencia">' +
+      htmlSegmentos('tema', 'Apariencia', temaGuardado(), [['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']]) +
+      '<p class="small muted" style="margin:0">Automático sigue el modo claro u oscuro de tu celular o computadora.</p>' +
+      // En las apps de tiendas no hay vidrio que ajustar
+      (NATIVO ? '' : '<b class="small">Efecto vidrio</b>' +
+        htmlSegmentos('vidrio', 'Efecto vidrio', vidrioGuardado(), [['auto', 'Automático'], ['si', 'Encendido'], ['no', 'Apagado']]) +
+        '<p class="small muted" style="margin:0">Apagado quita el desenfoque del fondo y deja los recuadros casi sólidos.</p>') + '</div>';
   }
 
   function viewCuenta() {
@@ -3137,6 +3149,10 @@
     tema: function (el) {
       try { if (el.dataset.v === 'auto') localStorage.removeItem('sisifo_tema'); else localStorage.setItem('sisifo_tema', el.dataset.v); } catch (e) { /* sin almacenamiento */ }
       aplicarTema(); render();
+    },
+    vidrio: function (el) {
+      try { if (el.dataset.v === 'auto') localStorage.removeItem('sisifo_vidrio'); else localStorage.setItem('sisifo_vidrio', el.dataset.v); } catch (e) { /* sin almacenamiento */ }
+      aplicarVidrio(); render();
     },
     'suscripcion-pagar': function (el) {
       busy(el, api('iniciarPago', { plan: el.dataset.plan || 'ciclo' }).then(function (r) { location.href = r.url; return new Promise(function () {}); }));
