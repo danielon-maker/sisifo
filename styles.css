@@ -636,8 +636,10 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
   /* Sin desenfoque */
   html.sin-desenfoque:not(.nativo) .topbar::before,
   html.sin-desenfoque:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.sin-desenfoque:not(.nativo) .bottomnav button.nav-mas.active { background: var(--brand-2); border-color: var(--brand-ink); }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     html:not(.nativo) .topbar::before,
     html:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); }
+    html:not(.nativo) .bottomnav button.nav-mas.active { background: var(--brand-2); border-color: var(--brand-ink); }
   }
 }
