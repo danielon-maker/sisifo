@@ -3441,7 +3441,7 @@
 
   // ===================== Calendario propio =====================
   // Lista y Trabajos usan campoFecha() (botón + campo oculto). Los demás <input type="date"> quedan de solo lectura
-  // y al tocarlos se abre el mismo calendario de Sísifo. En Lista y Trabajos no deja elegir fines de semana y marca con un punto los días que ya tienen lista.
+  // y al tocarlos se abre el mismo calendario de Sísifo. En Lista y Trabajos no deja elegir fines de semana y marca los días con puntos de color (ver leyenda).
   function prepararFechas(raiz) {
     Array.prototype.forEach.call((raiz || document).querySelectorAll('input[type="date"]:not([data-cal])'), function (i) {
       i.readOnly = true; i.dataset.cal = '1'; i.setAttribute('inputmode', 'none');
@@ -3454,14 +3454,26 @@
     var habil = function (f) { var d = new Date(f + 'T12:00:00').getDay(); return d !== 0 && d !== 6; };
     var lista = inp.dataset.change === 'asis-fecha', trab = inp.dataset.input === 'trab-fecha';
     var conLista = function (f) { return !!(ix.asis[f] && Object.keys(ix.asis[f]).length); };
+    var conTrabajo = {};
+    if (trab) S.data.actividades.forEach(function (a) { conTrabajo[a.fecha] = true; });
+    // Punto de cada día: 'ok' verde, 'mal' rojo, 'libre' amarillo o '' sin marca.
+    var marca = function (f) {
+      if (!habil(f)) return '';
+      if (ix.sinClase[f]) return 'libre';
+      if (trab) return conTrabajo[f] ? 'ok' : '';
+      if (conLista(f)) return 'ok';
+      return f <= today() && periodoDeFecha(f) ? 'mal' : '';
+    };
+    var punto = function (clase, texto) { return '<span><i class="' + clase + '"></i>' + texto + '</span>'; };
     var etiqueta = inp.closest('label, .field');
     inp.dataset.abriendo = '1';
     Dlg.fecha({
       valor: inp.value || null, min: inp.min || null, max: inp.max || null,
       titulo: etiqueta && etiqueta.querySelector('span') ? etiqueta.querySelector('span').textContent : (lista ? 'Día de la lista' : ''),
       permitido: lista ? habil : trab ? function (f) { return habil(f) && !ix.sinClase[f]; } : null,
-      marca: lista || trab ? conLista : null,
-      leyenda: lista || trab ? '<i></i>Ya tiene lista' : '',
+      marca: lista || trab ? marca : null,
+      leyenda: lista ? punto('ok', 'Con lista') + punto('mal', 'Sin lista') + punto('libre', 'Sin clases')
+        : trab ? punto('ok', 'Con trabajos') + punto('libre', 'Sin clases') : '',
       borrable: !inp.required && !lista && !trab && /opcional/i.test(etiqueta ? etiqueta.textContent : '')
     }).then(function (f) {
       delete inp.dataset.abriendo;

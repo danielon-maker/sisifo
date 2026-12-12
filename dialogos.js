@@ -6,7 +6,7 @@
  *   Dlg.pedir({ titulo, texto, etiqueta, placeholder, si })     → Promise<string|null>
  *   Dlg.elegir({ titulo, texto, opciones: [{v, texto, peligro}] }) → Promise<v|null>
  *   Dlg.copiar({ titulo, texto })                                → muestra un texto listo para copiar
- *   Dlg.fecha({ valor, min, max, permitido(f)→bool, marca(f)→bool, titulo }) → Promise<'AAAA-MM-DD'|null>
+ *   Dlg.fecha({ valor, min, max, permitido(f)→bool, marca(f)→'ok'|'mal'|'libre'|'', titulo }) → Promise<'AAAA-MM-DD'|null>
  *   Dlg.abierto() / Dlg.cerrar()                                 → para el botón Atrás de Android
  */
 (function (global) {
@@ -145,8 +145,8 @@
       var celdas = '';
       for (var i = 0; i < primero; i++) celdas += '<span></span>';
       for (var d = 1; d <= dias; d++) {
-        var f = iso(vista.a, vista.m, d), ok = puede(f);
-        celdas += '<button type="button" class="dia' + (f === sel ? ' sel' : '') + (f === hoy ? ' hoy' : '') + (o.marca && o.marca(f) ? ' marca' : '') + '"' +
+        var f = iso(vista.a, vista.m, d), ok = puede(f), punto = o.marca ? o.marca(f) : '';
+        celdas += '<button type="button" class="dia' + (f === sel ? ' sel' : '') + (f === hoy ? ' hoy' : '') + (punto ? ' marca ' + punto : '') + '"' +
           (ok ? ' data-f="' + f + '"' : ' disabled') + ' aria-label="' + largo(f) + '"' + (f === sel ? ' aria-pressed="true"' : '') + '>' + d + '</button>';
       }
       var antes = iso(vista.a, vista.m, 1), despues = iso(vista.a, vista.m, dias);

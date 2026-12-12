@@ -455,10 +455,13 @@ tr.clickable { cursor: pointer; }
 .cal-dias .dia:disabled { color: var(--line-2); cursor: default; }
 .cal-dias .dia.hoy { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .cal-dias .dia.sel { background: var(--brand); color: var(--on-brand); font-weight: 700; }
-.cal-dias .dia.marca::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--accent); }
-.cal-dias .dia.sel.marca::after { background: var(--on-brand); }
-.cal-leyenda { font-size: var(--fs-xs); color: var(--muted); margin: 8px 0 0; }
-.cal-leyenda i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin: 0 4px 1px 0; }
+.cal-dias .dia.marca::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--punto); }
+.cal-dias .dia.sel.marca::after { box-shadow: 0 0 0 1.5px var(--on-brand); }
+.cal-dias .dia.ok, .cal-leyenda i.ok { --punto: var(--ok); }
+.cal-dias .dia.mal, .cal-leyenda i.mal { --punto: var(--bad); }
+.cal-dias .dia.libre, .cal-leyenda i.libre { --punto: #E3A600; }
+.cal-leyenda { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-xs); color: var(--muted); margin: 8px 0 0; }
+.cal-leyenda i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--punto); margin-right: 5px; }
 input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
 
 /* Guía para pasar trimestres anteriores */
