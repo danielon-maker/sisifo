@@ -330,7 +330,7 @@ tr.clickable { cursor: pointer; }
 :root {
   --radius: 16px; --radius-lg: 22px;
   --shadow-1: 0 4px 14px rgba(11, 37, 50, .06), 0 1px 2px rgba(11, 37, 50, .04);
-  --glass-bg: rgba(255, 255, 255, .55); --glass-solido: rgba(250, 248, 243, .96);
+  --glass-bg: rgba(255, 255, 255, .55); --vidrio-solido: rgba(250, 248, 243, .97);
   --glass-borde: rgba(255, 255, 255, .75); --glass-brillo: rgba(255, 255, 255, .9);
   --glass-sombra: 0 10px 30px rgba(11, 37, 50, .14);
   --glass-control: rgba(255, 255, 255, .6); --glass-activo: rgba(255, 255, 255, .85);
@@ -338,7 +338,7 @@ tr.clickable { cursor: pointer; }
 }
 :root[data-tema="oscuro"] {
   --shadow-1: 0 4px 14px rgba(0, 0, 0, .3);
-  --glass-bg: rgba(17, 37, 50, .55); --glass-solido: rgba(17, 37, 50, .97);
+  --glass-bg: rgba(17, 37, 50, .55); --vidrio-solido: rgba(17, 37, 50, .97);
   --glass-borde: rgba(255, 255, 255, .14); --glass-brillo: rgba(255, 255, 255, .18);
   --glass-sombra: 0 10px 30px rgba(0, 0, 0, .45);
   --glass-control: rgba(255, 255, 255, .08); --glass-activo: rgba(255, 255, 255, .16);
@@ -347,7 +347,7 @@ tr.clickable { cursor: pointer; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-tema="claro"]) {
     --shadow-1: 0 4px 14px rgba(0, 0, 0, .3);
-    --glass-bg: rgba(17, 37, 50, .55); --glass-solido: rgba(17, 37, 50, .97);
+    --glass-bg: rgba(17, 37, 50, .55); --vidrio-solido: rgba(17, 37, 50, .97);
     --glass-borde: rgba(255, 255, 255, .14); --glass-brillo: rgba(255, 255, 255, .18);
     --glass-sombra: 0 10px 30px rgba(0, 0, 0, .45);
     --glass-control: rgba(255, 255, 255, .08); --glass-activo: rgba(255, 255, 255, .16);
@@ -401,7 +401,7 @@ tr.clickable { cursor: pointer; }
 
   /* Si el teléfono no soporta el desenfoque, vidrio casi opaco para que se lea bien */
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .topbar::before, .bottomnav .nav-tabs, .bottomnav .nav-mas { background: var(--glass-solido); }
+    .topbar::before, .bottomnav .nav-tabs, .bottomnav .nav-mas { background: var(--vidrio-solido); }
   }
 }
 @media (min-width: 1024px) {
@@ -415,7 +415,6 @@ tr.clickable { cursor: pointer; }
   :root:not(.nativo) {
     --bg: #EDE6D8; --muted: #3E4C55;
     --vidrio-fondo: rgba(255, 255, 255, .42); --vidrio-fondo-fuerte: rgba(255, 255, 255, .75);
-    --vidrio-solido: rgba(250, 248, 243, .97);
     --vidrio-borde: rgba(255, 255, 255, .7); --vidrio-brillo: rgba(255, 255, 255, .9);
     --vidrio-linea: rgba(18, 59, 80, .08);
     --vidrio-sombra: 0 8px 28px rgba(18, 59, 80, .14);
@@ -426,7 +425,6 @@ tr.clickable { cursor: pointer; }
   :root[data-tema="oscuro"]:not(.nativo) {
     --bg: #0A1A23; --muted: #B4C4CC;
     --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
-    --vidrio-solido: rgba(17, 37, 50, .97);
     --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
     --vidrio-linea: rgba(255, 255, 255, .09);
     --vidrio-sombra: 0 10px 30px rgba(0, 0, 0, .45);
@@ -437,7 +435,6 @@ tr.clickable { cursor: pointer; }
     :root:not([data-tema="claro"]):not(.nativo) {
       --bg: #0A1A23; --muted: #B4C4CC;
       --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
-      --vidrio-solido: rgba(17, 37, 50, .97);
       --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
       --vidrio-linea: rgba(255, 255, 255, .09);
       --vidrio-sombra: 0 10px 30px rgba(0, 0, 0, .45);
@@ -466,11 +463,6 @@ tr.clickable { cursor: pointer; }
 
   /* Sin desenfoque (elegido o porque el navegador no lo soporta) */
   html.sin-desenfoque:not(.nativo) .vidrio { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  @media (max-width: 1023.98px) {
-    html.sin-desenfoque:not(.nativo) .topbar::before,
-    html.sin-desenfoque:not(.nativo) .bottomnav .nav-tabs,
-    html.sin-desenfoque:not(.nativo) .bottomnav .nav-mas { background: var(--glass-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     html:not(.nativo) .vidrio { background: var(--vidrio-solido); }
   }
@@ -627,3 +619,25 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
 .panel-barra { flex: 1; height: 100%; display: flex; align-items: flex-end; }
 .panel-barra i { display: block; width: 100%; min-height: 2px; background: var(--brand, #123B50); border-radius: 2px 2px 0 0; }
 .panel-admin h3 { margin: 20px 0 8px; }
+
+/* ===================== Liquid Glass: barras (solo web) =====================
+   La cápsula de arriba y el menú de abajo (teléfono y tableta). En escritorio se queda la barra lateral. */
+@media screen and (max-width: 1023.98px) {
+  /* Solo se tapa la zona de la hora y la batería: debajo se ve el fondo a través del vidrio */
+  html:not(.nativo) .topbar { background: linear-gradient(var(--bg) var(--safe-area-inset-top, env(safe-area-inset-top)), transparent calc(var(--safe-area-inset-top, env(safe-area-inset-top)) + 6px)); }
+  html:not(.nativo) .topbar::before,
+  html:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-fondo); border-color: var(--vidrio-borde);
+    box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
+    -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
+  html:not(.nativo) .topbar :is(select, .icon-btn) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde); }
+  html:not(.nativo) .bottomnav button.active { background: var(--vidrio-fondo-fuerte); box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .12); }
+  html:not(.nativo) :is(.topbar, .bottomnav) :is(button, select):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
+
+  /* Sin desenfoque */
+  html.sin-desenfoque:not(.nativo) .topbar::before,
+  html.sin-desenfoque:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html:not(.nativo) .topbar::before,
+    html:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); }
+  }
+}
