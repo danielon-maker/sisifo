@@ -318,6 +318,7 @@
     S.preGrupo = null;
     return pet.then(function (d) {
       DB.set(claveGrupo(gid), d).catch(function () {});
+      ultimaCarga[gid] = Date.now();
       return d;
     }, function (e) {
       if (!esErrorRed(e)) throw e;
@@ -336,6 +337,7 @@
 
   // ----- Refresco silencioso: trae lo que cambió en otro dispositivo sin estorbar -----
   var refrescando = null;   // grupo que se está pidiendo
+  var ultimaCarga = {};     // por grupo: cuándo llegaron sus datos del servidor
   /** true si volver a pintar podría borrar algo a medias (captura, formulario o ventana abierta). */
   function pantallaOcupada() {
     if (S.dirty || S.loading || S.trab.editing) return true;
@@ -362,6 +364,7 @@
       if (version !== Q.version) { Q.refrescar[gid] = true; setTimeout(despuesDeEnviar, 0); return; }
       DB.set(claveGrupo(gid), d).catch(function () {});
       if (pantallaOcupada()) { Q.refrescar[gid] = true; return; }
+      ultimaCarga[gid] = Date.now(); Q.sinRed = false;
       ponerDatos(d, gid);
       if (S.asis) ensureAsis(S.asis.fecha);
       S.ex.key = null; S.disc.key = null; S.pts.key = null; S.carga.key = null;
@@ -640,10 +643,19 @@
     });
   }
 
+  /** Al regresar a la app: primero se sube lo pendiente; luego se traen los cambios de otros, si la última carga fue hace 30 s o más. */
+  function alVolver() {
+    var gid = S.grupoId;
+    var toca = function () { return !!(gid && gid === S.grupoId && S.data && !S.loading && refrescando !== gid && Date.now() - (ultimaCarga[gid] || 0) >= 30000); };
+    if (!estadoCola().pend && !Q.corriendo) { if (toca()) refrescarSilencioso(); return; }
+    // Si al subir ya se recargó el grupo, toca() da false y no se pide otra vez
+    enviarCola().then(function () { if (!Q.sinRed && !Q.sinSesion && toca()) refrescarSilencioso(); });
+  }
+
   // Cuándo intentar subir: al volver la conexión, al regresar a la app y cada 30 s si hay pendientes
   window.addEventListener('online', function () { Q.sinRed = false; enviarCola(); });
   window.addEventListener('offline', function () { Q.sinRed = true; pintarCola(); });
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && estadoCola().pend) enviarCola(); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') alVolver(); });
   setInterval(function () { if (estadoCola().pend && !Q.corriendo) enviarCola(); }, 30000);
 
   // La app se guarda en el celular (service worker) para abrir sin internet
