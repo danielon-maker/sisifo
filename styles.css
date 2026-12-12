@@ -424,7 +424,7 @@ tr.clickable { cursor: pointer; }
     --fondo-arte: .45;
   }
   :root[data-tema="oscuro"]:not(.nativo) {
-    --bg: #0A1A23; --muted: #9DB0BA;
+    --bg: #0A1A23; --muted: #B4C4CC;
     --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
     --vidrio-solido: rgba(17, 37, 50, .97);
     --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
@@ -435,7 +435,7 @@ tr.clickable { cursor: pointer; }
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-tema="claro"]):not(.nativo) {
-      --bg: #0A1A23; --muted: #9DB0BA;
+      --bg: #0A1A23; --muted: #B4C4CC;
       --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
       --vidrio-solido: rgba(17, 37, 50, .97);
       --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
@@ -477,6 +477,54 @@ tr.clickable { cursor: pointer; }
 }
 @media (min-width: 1024px) {
   html:not(.nativo) body::after { background-position: right -40px bottom -10px; background-size: 640px auto; }
+}
+
+/* ===================== Liquid Glass: tarjetas y botones (solo web) =====================
+   El desenfoque va solo en la superficie compartida (tarjeta, lista, contadores), nunca por fila ni en los
+   botones. No toca las ventanas (.modal) ni las barras. */
+@media screen {
+  html:not(.nativo) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-fondo); border: 1px solid var(--vidrio-borde); border-radius: var(--vidrio-radio);
+    box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
+    -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
+  html:not(.nativo) main .stats { padding: var(--sp-1); }
+  html:not(.nativo) main .stats .stat { background: transparent; border-color: transparent; }
+  html:not(.nativo) main .item { border-bottom-color: var(--vidrio-linea); }
+  html:not(.nativo) main .item:last-child { border-bottom-color: transparent; }
+  html:not(.nativo) main :is(.item.clickable, .menu-list .item):hover { background: var(--vidrio-fondo-fuerte); }
+  html:not(.nativo) .login .card { border-radius: 32px; }
+
+  /* Botones: secundarios de vidrio, principales en ámbar */
+  html:not(.nativo) :is(main, .login) .btn { border-radius: 999px; background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde);
+    box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .1); }
+  html:not(.nativo) .login .btn { color: var(--ink); }
+  html:not(.nativo) :is(main, .login) .btn:hover { background: var(--vidrio-solido); }
+  html:not(.nativo) :is(main, .login) :is(.btn.primary, .btn.accent, .btn.btn-crear) { background: var(--accent); color: var(--on-accent); border-color: transparent;
+    font-weight: 700; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 6px 16px rgba(233, 154, 67, .35); }
+  html:not(.nativo) :is(main, .login) :is(.btn.primary, .btn.accent, .btn.btn-crear):hover { background: var(--accent-hover); }
+  html:not(.nativo) main .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+  html:not(.nativo) main .btn.ghost:hover { background: var(--vidrio-fondo-fuerte); }
+  html:not(.nativo) main :is(.btn.danger, .btn.danger:hover) { background: var(--bad-bg); }
+  html:not(.nativo) main .icon-btn { border-radius: 50%; background: var(--vidrio-fondo-fuerte); border: 1px solid var(--vidrio-borde); }
+  html:not(.nativo) :is(main, .login) :is(.btn, .icon-btn):disabled { box-shadow: none; }
+
+  /* Asistencia y entregas: el color y la letra no cambian, solo la forma y un borde */
+  html:not(.nativo) main .state { border-radius: 999px; border-color: color-mix(in srgb, currentColor 35%, transparent); }
+
+  /* Foco del teclado: contorno aparte para que no lo tape la sombra del botón */
+  html:not(.nativo) :is(main, .login) :is(button, a):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
+
+  /* Entrar: solo los brillos, sin la montaña */
+  html:not(.nativo) body:has(.login)::after { display: none; }
+
+  /* Sin desenfoque */
+  html.sin-desenfoque:not(.nativo) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html:not(.nativo) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-solido); }
+  }
+
+  /* Dentro de una tarjeta no se repite la superficie ni el filtro */
+  html:not(.nativo) :is(main, .login) .card :is(.list, .stats) { background: transparent; border-color: var(--vidrio-linea); border-radius: 14px; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* ===================== Diálogos y calendario propios (dialogos.js) ===================== */
