@@ -163,11 +163,59 @@
     } catch (e) { /* versión sin SystemBars */ }
   }
   aplicarTema();
-  // Efecto vidrio (solo web): Automático y Encendido piden el desenfoque; Apagado pone .sin-desenfoque.
-  // Si el navegador no lo soporta, styles.css ya usa las superficies casi opacas.
+  // Efecto vidrio (solo web): 'si' (Encendido) pide el desenfoque y 'no' (Apagado) pone .sin-desenfoque,
+  // sin importar nada más. 'auto' (Automático) lo quita si no hay soporte, si el equipo pide menos
+  // transparencia o menos movimiento, o si va lento al desplazar. Aun con Encendido, si no hay soporte,
+  // styles.css usa las superficies casi opacas.
   function vidrioGuardado() { try { return localStorage.getItem('sisifo_vidrio') || 'auto'; } catch (e) { return 'auto'; } }
-  function aplicarVidrio() { document.documentElement.classList.toggle('sin-desenfoque', vidrioGuardado() === 'no'); }
+  var MENOS_EFECTOS = window.matchMedia ? ['(prefers-reduced-transparency: reduce)', '(prefers-reduced-motion: reduce)']
+    .map(function (q) { return window.matchMedia(q); }) : [];
+  function soportaDesenfoque() {
+    return !!(window.CSS && CSS.supports && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')));
+  }
+  // Se recuerda solo mientras siga abierta la pestaña o la app: un tropiezo pasajero no lo apaga para siempre
+  var equipoLento = false;
+  try { equipoLento = sessionStorage.getItem('sisifo_vidrio_lento') === '1'; } catch (e) { /* sin almacenamiento */ }
+  function vidrioApagado() {
+    var v = vidrioGuardado();
+    if (v !== 'auto') return v === 'no';
+    return equipoLento || !soportaDesenfoque() || MENOS_EFECTOS.some(function (m) { return m.matches; });
+  }
+  function aplicarVidrio() { if (!NATIVO) document.documentElement.classList.toggle('sin-desenfoque', vidrioApagado()); }
   aplicarVidrio();
+  MENOS_EFECTOS.forEach(function (m) {
+    if (m.addEventListener) m.addEventListener('change', aplicarVidrio); else if (m.addListener) m.addListener(aplicarVidrio);
+  });
+  // Rendimiento: en Automático y con desenfoque, mide cuánto tarda cada fotograma mientras se desplaza.
+  // Muestra = 60 fotogramas; es lenta si 15 o más (25 %) pasan de 40 ms (menos de 25 por segundo; el ahorro
+  // de batería del iPhone, a 33 ms, no cuenta). Con 2 muestras lentas seguidas se quita el desenfoque.
+  function vigilarRendimiento() {
+    var midiendo = false, ultimoScroll = 0, antes = 0, total = 0, lentos = 0, muestrasLentas = 0;
+    function toca() { return !equipoLento && vidrioGuardado() === 'auto' && !vidrioApagado(); }
+    function fotograma(ahora) {
+      var t = ahora - antes;
+      antes = ahora;
+      // Más de 1 s es una pausa (pestaña oculta, equipo suspendido), no un fotograma lento
+      if (t > 0 && t < 1000) { total++; if (t > 40) lentos++; }
+      if (total === 60) {
+        muestrasLentas = lentos >= 15 ? muestrasLentas + 1 : 0;
+        total = lentos = 0;
+        if (muestrasLentas === 2) {
+          equipoLento = true;
+          try { sessionStorage.setItem('sisifo_vidrio_lento', '1'); } catch (e) { /* sin almacenamiento */ }
+          aplicarVidrio();
+        }
+      }
+      if (toca() && performance.now() - ultimoScroll < 200) requestAnimationFrame(fotograma); else midiendo = false;
+    }
+    window.addEventListener('scroll', function () {
+      ultimoScroll = performance.now();
+      if (midiendo || !toca()) return;
+      midiendo = true; antes = ultimoScroll;
+      requestAnimationFrame(fotograma);
+    }, { passive: true, capture: true });
+  }
+  if (!NATIVO) vigilarRendimiento();
   if (window.matchMedia) {
     var mq = window.matchMedia('(prefers-color-scheme: dark)');
     var alCambiar = function () { if (temaGuardado() === 'auto') { aplicarTema(); if (S.token && S.user) render(); } };
