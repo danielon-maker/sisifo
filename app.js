@@ -214,7 +214,10 @@
   }
 
   function openModal(html) { document.getElementById('modal-card').innerHTML = conIconos(html); document.getElementById('modal').hidden = false; }
-  function closeModal() { document.getElementById('modal').hidden = true; }
+  function closeModal() {
+    document.getElementById('modal').hidden = true;
+    if (Q.refrescar[S.grupoId]) setTimeout(despuesDeEnviar, 0);
+  }
   document.getElementById('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
 
   // Acción que se está atendiendo (clic, cambio o Atrás). Si hay cambios sin guardar, confirmLeave() la detiene,
@@ -331,7 +334,46 @@
 
   function refresh() { return loadGroupData(true); }
 
+  // ----- Refresco silencioso: trae lo que cambió en otro dispositivo sin estorbar -----
+  var refrescando = null;   // grupo que se está pidiendo
+  /** true si volver a pintar podría borrar algo a medias (captura, formulario o ventana abierta). */
+  function pantallaOcupada() {
+    if (S.dirty || S.loading || S.trab.editing) return true;
+    if (S.auth === 'nueva' || !S.user.aceptoAviso || S.user.completarNombre) return true;
+    // En "Más" y "Mis grupos" hay formularios que no marcan S.dirty
+    if (S.view === 'mas' || S.view === 'grupos') return true;
+    if (!document.getElementById('modal').hidden || Dlg.abierto()) return true;
+    var f = document.activeElement;
+    return !!(f && $app.contains(f) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName));
+  }
+  /** Si no se puede aplicar ahora, queda apuntado en Q.refrescar y se hace en un render posterior. Los errores no se avisan. */
+  function refrescarSilencioso() {
+    var gid = S.grupoId;
+    if (!gid || !S.user || !S.data) return Promise.resolve();
+    Q.refrescar[gid] = true;
+    if (refrescando === gid || pantallaOcupada()) return Promise.resolve();
+    Q.refrescar[gid] = false;
+    refrescando = gid;
+    var version = Q.version, uid = uidActual();
+    return apiCruda('getGroupData', { grupoId: gid }, null, 15000).then(function (d) {
+      refrescando = null;
+      if (gid !== S.grupoId || uid !== uidActual()) return;
+      // Mientras llegaba hubo una captura, un envío u otra carga: la respuesta puede ser vieja
+      if (version !== Q.version) { Q.refrescar[gid] = true; setTimeout(despuesDeEnviar, 0); return; }
+      DB.set(claveGrupo(gid), d).catch(function () {});
+      if (pantallaOcupada()) { Q.refrescar[gid] = true; return; }
+      ponerDatos(d, gid);
+      if (S.asis) ensureAsis(S.asis.fecha);
+      S.ex.key = null; S.disc.key = null; S.pts.key = null; S.carga.key = null;
+      render();
+    }).catch(function (e) {
+      refrescando = null;
+      if (e.auth && uid === uidActual() && estadoCola().pend) { Q.sinSesion = true; pintarCola(); }
+    });
+  }
+
   function ponerDatos(d, gid) {
+    Q.version++;
     S.data = aplicarCola(d, gid);
     if (!S.periodoId || !d.periodos.some(function (p) { return p.id === S.periodoId; })) {
       var iniciados = d.periodos.filter(function (x) { return x.inicio <= today(); });
@@ -407,7 +449,7 @@
     };
   })();
 
-  var Q = { items: [], seq: 0, corriendo: null, otraVez: false, sinRed: false, sinSesion: false, cargada: false, sinDisco: false, refrescar: {} };
+  var Q = { items: [], seq: 0, corriendo: null, otraVez: false, sinRed: false, sinSesion: false, cargada: false, sinDisco: false, refrescar: {}, version: 0 };
 
   function uuid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -494,6 +536,7 @@
     misItems().filter(function (x) { return x.clave === clave && x !== Q.enVuelo; }).forEach(sacarDeCola);
     LOCAL[accion](S.data, payload, it);
     Q.items.push(it);
+    Q.version++;
     // La pantalla sigue de inmediato; el aviso llega cuando se sabe si subió
     return persistir(it).then(function () {
       pintarCola();
@@ -518,7 +561,7 @@
       if (!it) return Promise.resolve();
       Q.enVuelo = it;
       return apiCruda(it.accion, it.payload, { idEnvio: it.id, capturadoEn: it.capturadoEn }, 25000).then(function () {
-        Q.enVuelo = null; Q.sinRed = false; Q.refrescar[it.grupoId] = true;
+        Q.enVuelo = null; Q.sinRed = false; Q.refrescar[it.grupoId] = true; Q.version++;
         return sacarDeCola(it).then(function () { pintarCola(); return siguiente(); });
       }, function (e) {
         Q.enVuelo = null;
@@ -542,9 +585,7 @@
   function despuesDeEnviar() {
     var g = S.grupoId;
     if (!g || !Q.refrescar[g] || misItems(g).some(function (x) { return x.estado === 'pendiente'; })) return;
-    if (S.dirty || S.loading) return;   // se hace en el siguiente render sin cambios a medias
-    Q.refrescar[g] = false;
-    refresh();
+    refrescarSilencioso();   // si hay algo a medias, se hace en un render posterior
   }
 
   function estadoCola() {
