@@ -695,7 +695,7 @@
     if (S.user && !S.user.aceptoAviso) return renderAviso();
     if (S.user && S.user.completarNombre) return renderCompletarNombre();
     if (!S.groupsLoaded) return renderShell('<div class="loading"><div class="spinner"></div>Cargando tus grupos…</div>', false);
-    if (!S.grupoId || S.view === 'grupos') return renderShell(viewGrupos(), false);
+    if (!S.grupoId || S.view === 'grupos') { renderShell(viewGrupos(), false); return registrarVista(); }
     if (S.loading || !S.data) return renderShell('<div class="loading"><div class="spinner"></div>Cargando grupo…</div>', true);
     if (esSup() && VISTA_PERMISO[S.view] && !puede(VISTA_PERMISO[S.view])) S.view = primeraVista();
     var html;
@@ -709,6 +709,7 @@
       default: html = viewMas();
     }
     renderShell(html, true);
+    registrarVista();
   }
 
   function renderShell(content, withNav) {
@@ -739,6 +740,82 @@
     $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + (withNav ? franjaLectura() : '') + (withNav && S.data ? franjaGuia() : '') + content + '</main>' + nav);
     montarCaptcha();
     $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state, .solo-lectura .field button[data-act="fecha-abrir"]').forEach(function (el) { el.disabled = true; });
+  }
+
+  // ===================== Historial del navegador (Atrás y Adelante) =====================
+  // Solo en la web: en la app de tiendas el botón Atrás de Android tiene su propio manejo. La vista va en
+  // history.state y la dirección no cambia, así que recargar nunca da 404.
+  var HISTORIAL = !NATIVO && !!(window.history && history.pushState);
+  // i: posición de la entrada que se ve en pantalla. volver: el cambio viene de un botón "‹ volver".
+  var Hist = { i: 0, listo: false, reemplazar: false, volver: false, esperando: false };
+
+  function vistaActual() {
+    var view = S.grupoId ? S.view : 'grupos';
+    var mas = view === 'mas' || view === 'grupos' ? S.mas || null : null;
+    var id = view === 'alumno' && S.resumen ? S.resumen.id : view === 'trabajos' && S.trab.editing ? S.trab.editing.id || 'nueva' : null;
+    return { view: view, mas: mas, id: id, sec: mas === 'admin' ? S.admin.sec || null : null, volver: view === 'alumno' && S.resumen ? S.resumen.volver : null };
+  }
+  function claveVista(v) { return [v.view, v.mas, v.id, v.sec].join('|'); }
+
+  /** Se llama después de pintar: agrega una entrada solo si la vista cambió. */
+  function registrarVista() {
+    if (!HISTORIAL || Hist.esperando) return;
+    var v = vistaActual(), k = claveVista(v), st = history.state, volver = Hist.volver;
+    Hist.volver = false;
+    if (!st || !st.v || !Hist.listo || Hist.reemplazar) {
+      Hist.listo = true; Hist.i = st && st.v ? st.i : 0;
+      history.replaceState({ v: v, i: Hist.i, prev: st && st.v ? st.prev : null }, '');
+    } else if (claveVista(st.v) !== k) {
+      // Un "‹ volver" que regresa a la vista anterior retrocede en el historial en lugar de repetirla
+      if (volver && st.prev === k) { Hist.esperando = true; history.back(); return; }
+      Hist.i = st.i + 1;
+      history.pushState({ v: v, i: Hist.i, prev: claveVista(st.v) }, '');
+    }
+  }
+
+  function irAVista(v) {
+    if (Dlg.abierto()) Dlg.cerrar();
+    if (!document.getElementById('modal').hidden) closeModal();
+    if (S.guia) S.guia.activa = false;
+    S.view = v.view; S.mas = v.mas; S.dirty = false;
+    S.asis = null; S.ex.key = null; S.disc.key = null; S.carga.key = null; S.pts.key = null; S.trab.editing = null;
+    S.matEdit = null; S.calEdit = null; S.elegirFormato = false; S.cuenta = null;
+    if (v.mas === 'suplentes') S.sup = null;
+    if (v.mas === 'admin') {
+      if (S.user.rol !== 'admin') S.mas = null;
+      S.admin.sec = v.sec; S.admin.users = null; S.admin.solicitudes = null; S.admin.panel = null; S.admin.calendarios = null;
+    }
+    if (v.view === 'alumno') {
+      // El alumno puede ya no estar (por ejemplo, si se cambió de grupo)
+      if (S.data && S.data.alumnos.some(function (a) { return a.id === v.id; })) S.resumen = { id: v.id, volver: v.volver };
+      else S.view = 'calificaciones';
+    }
+    if (v.view === 'trabajos' && v.id && S.data) {
+      var act = S.data.actividades.filter(function (a) { return a.id === v.id; })[0];
+      if (act || v.id === 'nueva') abrirActividad(act || null);
+    }
+    render(); window.scrollTo(0, 0);
+  }
+
+  if (HISTORIAL) {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    window.addEventListener('popstate', function (e) {
+      var st = e.state;
+      if (!st || !st.v) { Hist.esperando = false; return; }
+      if (Hist.esperando) { Hist.esperando = false; Hist.i = st.i; registrarVista(); return; }
+      if (!S.user || (!S.token && !S.modoLocal) || S.auth === 'nueva' || !S.groupsLoaded || !S.user.aceptoAviso || S.user.completarNombre) return;
+      if (st.i === Hist.i) return;   // es el regreso de abajo: la pantalla ya está en esta entrada
+      var pasos = st.i - Hist.i;
+      if (S.dirty) {
+        // El navegador ya se movió: se regresa y se pregunta; si elige salir, se vuelve a mover
+        history.go(-pasos);
+        accionActual = function () { history.go(pasos); };
+        try { confirmLeave(); } finally { accionActual = null; }
+        return;
+      }
+      Hist.i = st.i; Hist.reemplazar = true;
+      try { irAVista(st.v); } finally { Hist.reemplazar = false; }
+    });
   }
 
   // ===================== Cuenta: entrar, registro y contraseña =====================
@@ -3000,7 +3077,7 @@
     },
     'elegir-grupo': function (el) { S.grupoId = el.dataset.id; S.view = primeraVista(); S.mas = null; S.data = null; S.periodoId = null; S.sup = null; saveSession(); loadGroupData(); },
     'admin-sin-grupo': function () { S.view = 'grupos'; S.mas = 'admin'; S.admin.users = null; S.admin.sec = null; render(); },
-    'admin-salir': function () { S.mas = null; render(); },
+    'admin-salir': function () { S.mas = null; Hist.volver = true; render(); },
     logout: async function () {
       if (!confirmLeave()) return;
       var pc = estadoCola().total;
@@ -3056,7 +3133,7 @@
       if (!confirmLeave()) return;
       if (S.view !== 'mas') S.view = 'mas'; S.mas = el.dataset.v || null; S.matEdit = null; if (S.guia) S.guia.activa = false; S.elegirFormato = false; S.cuenta = null;
       if (S.mas === 'aviso') { S.mas = null; if (NATIVO) location.href = 'aviso-privacidad.html'; else window.open('aviso-privacidad.html', '_blank'); return; }
-      if (S.mas === 'grupos') { S.mas = null; S.view = 'grupos'; render(); window.scrollTo(0, 0); return; } if (S.mas === 'admin') { S.admin.users = null; S.admin.sec = null; } if (S.mas === 'suplentes') S.sup = null; S.disc.key = null; S.carga.key = null; render(); window.scrollTo(0, 0); },
+      if (S.mas === 'grupos') { S.mas = null; S.view = 'grupos'; render(); window.scrollTo(0, 0); return; } if (S.mas === 'admin') { S.admin.users = null; S.admin.sec = null; } if (S.mas === 'suplentes') S.sup = null; S.disc.key = null; S.carga.key = null; Hist.volver = !el.dataset.v; render(); window.scrollTo(0, 0); },
 
     // Asistencia
     'asis-dia': function (el) {
@@ -3139,7 +3216,7 @@
     'trab-campo': function (el) { S.trab.campo = el.dataset.v; render(); },
     'trab-nueva': function () { abrirActividad(null); render(); window.scrollTo(0, 0); },
     'trab-abrir': function (el) { abrirActividad(S.data.actividades.filter(function (a) { return a.id === el.dataset.id; })[0]); render(); window.scrollTo(0, 0); },
-    'trab-volver': function () { if (!confirmLeave()) return; S.trab.editing = null; render(); },
+    'trab-volver': function () { if (!confirmLeave()) return; S.trab.editing = null; Hist.volver = true; render(); },
     'trab-toggle': function (el) { var E = S.trab.editing; E.valores[el.dataset.id] = CICLO_ENT[E.valores[el.dataset.id]]; S.dirty = true; render(); },
     'trab-todos': function () { var E = S.trab.editing; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 1; }); S.dirty = true; render(); },
     'trab-guardar': function (el) {
@@ -3152,13 +3229,13 @@
       var regs = Object.keys(E.valores).map(function (k) { return { alumnoId: k, valor: E.valores[k] }; });
       var idAct = E.id || uuid();
       guardarCaptura(el, 'saveActivity', { grupoId: S.grupoId, actividad: { id: idAct, campo: E.campo, fecha: E.fecha, titulo: E.titulo.trim() }, registros: regs }, 'act|' + idAct, 'Trabajo: ' + E.titulo.trim() + ' (' + campoNombre(E.campo) + ')', 'Actividad guardada')
-        .then(function () { S.dirty = false; S.trab.editing = null; render(); });
+        .then(function () { S.dirty = false; S.trab.editing = null; Hist.volver = true; render(); });
     },
     'trab-eliminar': async function (el) {
       if (!(await Dlg.confirmar({ titulo: '¿Eliminar esta actividad?', texto: 'También se borran sus entregas. No se puede deshacer.', no: 'Cancelar', si: 'Eliminar', peligro: true }))) return;
       var E = S.trab.editing;
       guardarCaptura(el, 'deleteActivity', { grupoId: S.grupoId, actividadId: E.id }, 'act|' + E.id, 'Eliminar trabajo: ' + E.titulo, 'Actividad eliminada')
-        .then(function () { S.dirty = false; S.trab.editing = null; render(); });
+        .then(function () { S.dirty = false; S.trab.editing = null; Hist.volver = true; render(); });
     },
 
     // Exámenes
@@ -3221,7 +3298,7 @@
     'cal-tab': function (el) { S.cal.tab = el.dataset.v; render(); window.scrollTo(0, 0); },
     'cal-detalle': function (el) { abrirResumen(el.dataset.id); },
     'resumen-abrir': function (el) { abrirResumen(el.dataset.id); },
-    'resumen-volver': function () { var v = S.resumen && S.resumen.volver; S.view = v ? v.view : 'calificaciones'; S.mas = v ? v.mas : null; render(); },
+    'resumen-volver': function () { var v = S.resumen && S.resumen.volver; S.view = v ? v.view : 'calificaciones'; S.mas = v ? v.mas : null; Hist.volver = true; render(); },
     'resumen-pdf': function (el) { pdfResumen(el); },
     exportar: exportar,
 
@@ -3431,7 +3508,7 @@
       });
     },
     'panel-actualizar': function () { S.admin.panel = null; render(); },
-    'admin-sec': function (el) { if (!confirmLeave()) return; S.admin.sec = el.dataset.v || null; S.admin.solicitudes = null; S.admin.panel = null; S.calEdit = null; S.admin.calendarios = null; render(); window.scrollTo(0, 0); },
+    'admin-sec': function (el) { if (!confirmLeave()) return; S.admin.sec = el.dataset.v || null; S.admin.solicitudes = null; S.admin.panel = null; S.calEdit = null; S.admin.calendarios = null; Hist.volver = !el.dataset.v; render(); window.scrollTo(0, 0); },
     'mat-agregar': function () { S.matEdit.push({ nombre: '', corto: '', activo: true }); S.dirty = true; render(); },
     'mat-mover': function (el) {
       var i = Number(el.dataset.i), j = i + Number(el.dataset.d), L = S.matEdit;
