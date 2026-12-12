@@ -57,6 +57,7 @@
     }
     if (previo && previo.focus && document.contains(previo)) { try { previo.focus({ preventScroll: true }); } catch (x) { /* nada */ } }
     if (ok) ok(valor);
+    if (valor === null || valor === false) document.dispatchEvent(new Event('dlg-cancelado'));
   }
 
   function cabeza(o) {

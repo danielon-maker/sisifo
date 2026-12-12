@@ -219,6 +219,8 @@
     if (Q.refrescar[S.grupoId]) setTimeout(despuesDeEnviar, 0);
   }
   document.getElementById('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
+  // Al cancelar una ventana propia no se vuelve a pintar: aquí se retoma el refresco que haya quedado apuntado
+  document.addEventListener('dlg-cancelado', function () { if (Q.refrescar[S.grupoId]) setTimeout(despuesDeEnviar, 0); });
 
   // Acción que se está atendiendo (clic, cambio o Atrás). Si hay cambios sin guardar, confirmLeave() la detiene,
   // pregunta con el diálogo propio y, si se elige salir, la vuelve a hacer ya sin cambios pendientes.
@@ -336,7 +338,7 @@
   function refresh() { return loadGroupData(true); }
 
   // ----- Refresco silencioso: trae lo que cambió en otro dispositivo sin estorbar -----
-  var refrescando = null;   // grupo que se está pidiendo
+  var refrescando = {};     // por grupo: true mientras se está pidiendo
   var ultimaCarga = {};     // por grupo: cuándo llegaron sus datos del servidor
   /** true si volver a pintar podría borrar algo a medias (captura, formulario o ventana abierta). */
   function pantallaOcupada() {
@@ -353,12 +355,13 @@
     var gid = S.grupoId;
     if (!gid || !S.user || !S.data) return Promise.resolve();
     Q.refrescar[gid] = true;
-    if (refrescando === gid || pantallaOcupada()) return Promise.resolve();
+    // Sin conexión queda apuntado; al volver la red, enviarCola() lo retoma
+    if (refrescando[gid] || navigator.onLine === false || pantallaOcupada()) return Promise.resolve();
     Q.refrescar[gid] = false;
-    refrescando = gid;
+    refrescando[gid] = true;
     var version = Q.version, uid = uidActual();
     return apiCruda('getGroupData', { grupoId: gid }, null, 15000).then(function (d) {
-      refrescando = null;
+      delete refrescando[gid];
       if (gid !== S.grupoId || uid !== uidActual()) return;
       // Mientras llegaba hubo una captura, un envío u otra carga: la respuesta puede ser vieja
       if (version !== Q.version) { Q.refrescar[gid] = true; setTimeout(despuesDeEnviar, 0); return; }
@@ -370,7 +373,7 @@
       S.ex.key = null; S.disc.key = null; S.pts.key = null; S.carga.key = null;
       render();
     }).catch(function (e) {
-      refrescando = null;
+      delete refrescando[gid];
       if (e.auth && uid === uidActual() && estadoCola().pend) { Q.sinSesion = true; pintarCola(); }
     });
   }
@@ -646,7 +649,7 @@
   /** Al regresar a la app: primero se sube lo pendiente; luego se traen los cambios de otros, si la última carga fue hace 30 s o más. */
   function alVolver() {
     var gid = S.grupoId;
-    var toca = function () { return !!(gid && gid === S.grupoId && S.data && !S.loading && refrescando !== gid && Date.now() - (ultimaCarga[gid] || 0) >= 30000); };
+    var toca = function () { return !!(gid && gid === S.grupoId && S.data && !S.loading && !refrescando[gid] && Date.now() - (ultimaCarga[gid] || 0) >= 30000); };
     if (!estadoCola().pend && !Q.corriendo) { if (toca()) refrescarSilencioso(); return; }
     // Si al subir ya se recargó el grupo, toca() da false y no se pide otra vez
     enviarCola().then(function () { if (!Q.sinRed && !Q.sinSesion && toca()) refrescarSilencioso(); });
