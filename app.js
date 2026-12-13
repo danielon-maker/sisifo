@@ -2644,7 +2644,7 @@
       // En las apps de tiendas no hay vidrio que ajustar
       (NATIVO ? '' : '<b class="small">Efecto vidrio</b>' +
         htmlSegmentos('vidrio', 'Efecto vidrio', vidrioGuardado(), [['auto', 'Automático'], ['si', 'Encendido'], ['no', 'Apagado']]) +
-        '<p class="small muted" style="margin:0">Apagado quita el desenfoque del fondo y deja los recuadros casi sólidos.</p>') + '</div>';
+        '<p class="small muted" style="margin:0">Apagado quita el desenfoque del fondo y deja los recuadros casi sólidos. En Automático, Sísifo puede quitar el desenfoque para funcionar con más fluidez o respetar tus ajustes de accesibilidad.</p>') + '</div>';
   }
 
   function viewCuenta() {
