@@ -1,3 +1,6 @@
+/* Sin zoom por doble toque en iPhone (el zoom con dos dedos sigue disponible). */
+html { touch-action: manipulation; }
+
 /* =====================================================================
    SÍSIFO — sistema de diseño
    Marca (aprobada): azul petróleo #123B50 · naranja ámbar #E99A43 · amarillo dorado #F4C95D ·
