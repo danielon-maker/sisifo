@@ -1338,16 +1338,27 @@
     var d = new Date(new Date(hasta).getTime() - 1);
     return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' });
   }
+  /** Plan anual pagado con tarjeta (el servidor no dice el plan: es el que no coincide con la mensual). */
+  function anualTarjeta(a) {
+    var sus = a.pago && a.pago.suscripcion;
+    return a.origen === 'stripe' && a.nivel === 'completo' && !!a.hasta && !(sus && new Date(a.hasta) - new Date(sus.hasta) < 864e5);
+  }
+  /** Los últimos 60 días: la misma regla con la que el servidor deja renovar. */
+  function porRenovar(a) { return new Date(a.hasta) - new Date() <= 60 * 864e5; }
+  /** Con Apple solo es seguro que es el anual si faltan más de 60 días (la mensual nunca llega tan lejos). */
+  function anualActivo(a) { return anualTarjeta(a) || (a.origen === 'apple' && a.nivel === 'completo' && !!a.hasta && !porRenovar(a)); }
+  /** "12 meses, hasta el 12 de diciembre de 2027" (la fecha la calcula el servidor). */
+  function vigenciaAnual(pago) { return '12 meses' + (pago.hasta ? ', hasta el ' + esc(fechaLarga(pago.hasta)) : ''); }
   function textoAcceso(a) {
     if (!a || a.origen === 'admin') return 'Administrador';
     if (a.nivel === 'lectura') return 'Solo lectura';
     if (a.origen === 'prueba') return 'Prueba gratis · ' + (a.dias === 1 ? 'queda 1 día' : 'quedan ' + a.dias + ' días');
     if (a.origen === 'cortesia') return 'Acceso completo' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
+    if (anualActivo(a)) return 'Plan anual activo hasta el ' + fechaLarga(a.hasta);
     var sus = a.pago && a.pago.suscripcion;
     if (a.origen === 'stripe' && sus && sus.estado === 'activa' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual activa';
     if (a.origen === 'stripe' && sus && sus.estado === 'por cancelar' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual hasta el ' + fechaLarga(sus.hasta);
     if (a.origen === 'stripe' && sus && sus.estado === 'cancelada' && Math.abs(new Date(sus.hasta) - new Date(a.hasta)) < 864e5) return 'Suscripción mensual cancelada · acceso hasta el ' + fechaLarga(a.hasta);
-    if (a.origen === 'stripe') return 'Pase de ciclo activo' + (a.hasta ? ' hasta el ' + fechaLarga(a.hasta) : '');
     return 'Suscripción activa' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
   }
   /** Franja arriba en solo lectura (en todas las pantallas, discreta). */
@@ -1363,27 +1374,31 @@
     return '<div class="card small row nowrap"><span class="grow">⏳ Tu prueba gratis termina ' + (a.dias <= 1 ? '<b>mañana</b>' : 'en <b>' + a.dias + ' días</b>') + '. Después tu información queda guardada y en solo lectura.</span>' +
       '<button class="btn sutil" style="flex:none" data-act="mas" data-v="suscripcion">Ver</button></div>';
   }
-  /** iPhone: compra con Apple (mensual que se renueva o pase de ciclo). Textos que pide la regla 3.1.2 de App Store. */
+  /** iPhone: compra con Apple (mensual que se renueva o plan anual). Textos que pide la regla 3.1.2 de App Store. */
   function suscripcionApple(a, pago) {
     var restaurar = '<button class="btn sutil block" data-act="apple-restaurar">Restaurar compras</button>';
     var legal = '<p class="small muted" style="margin-bottom:0">Al comprar aceptas los <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener">Términos de uso (EULA)</a> y el <a href="aviso-privacidad.html" target="_blank" rel="noopener">Aviso de privacidad</a>.</p>';
+    var renovar = anualTarjeta(a) && porRenovar(a);
+    if (pago.appleVigente && a.origen === 'apple' && anualActivo(a)) {
+      return '<div class="card"><h3 style="margin-top:0">Tu plan anual</h3><p class="small">Lo compraste con tu cuenta de Apple. No se renueva automáticamente.</p>' + restaurar + '</div>';
+    }
     if (pago.appleVigente) {
       return '<div class="card"><h3 style="margin-top:0">Tu suscripción en iPhone</h3><p class="small">Se administra en los Ajustes de tu iPhone (tu cuenta de Apple). Ahí puedes cambiar de plan o cancelar la renovación.</p>' +
         '<button class="btn block" data-act="apple-administrar">Administrar suscripción</button>' + restaurar + '</div>';
     }
-    if (a.nivel === 'completo' && a.origen !== 'prueba') return '<div class="card">' + restaurar + '</div>';
+    if (a.nivel === 'completo' && a.origen !== 'prueba' && !renovar) return '<div class="card">' + restaurar + '</div>';
     cargarProductosApple();
     var P = APPLE.productos || {}, m = P[PROD_APPLE.mensual], c = P[PROD_APPLE.ciclo];
     var precio = function (p) { return p ? esc(p.priceString) : (APPLE.cargando || !APPLE.productos ? '…' : '—'); };
-    if (APPLE.productos && !m && !c) return '<div class="card"><p class="small" style="margin:0">Por ahora no se pueden hacer compras. Intenta más tarde.</p>' + restaurar + '</div>';
-    return (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si compras durante tu prueba gratis, el cobro de Apple se hace al confirmar la compra.</p>' : '') +
-      '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
+    if (APPLE.productos && !c && (renovar || !m)) return '<div class="card"><p class="small" style="margin:0">Por ahora no se pueden hacer compras. Intenta más tarde.</p>' + restaurar + '</div>';
+    return (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si compras durante tu prueba gratis, el cobro de Apple se hace al confirmar la compra. El año del plan anual empieza cuando termina tu prueba.</p>' : '') +
+      (renovar ? '' : '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(m) + '</b> <span class="small muted">al mes</span></p>' +
       '<p class="small">Suscripción de 1 mes que se renueva automáticamente. El cobro se hace a tu cuenta de Apple al confirmar la compra y en cada renovación, salvo que canceles al menos 24 horas antes de que termine el periodo. Puedes cancelarla en Ajustes → tu nombre → Suscripciones.</p>' +
-      '<button class="btn primary block" data-act="apple-comprar" data-producto="' + PROD_APPLE.mensual + '"' + (m ? '' : ' disabled') + '>Suscribirme</button></div>' +
-      '<div class="card"><h3 style="margin-top:0">Todo el ciclo escolar</h3>' +
+      '<button class="btn primary block" data-act="apple-comprar" data-producto="' + PROD_APPLE.mensual + '"' + (m ? '' : ' disabled') + '>Suscribirme</button></div>') +
+      '<div class="card"><h3 style="margin-top:0">Anual</h3>' +
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(c) + '</b> <span class="small muted">pago único</span></p>' +
-      '<p class="small">Todas las herramientas hasta el ' + esc(pago.hasta ? fechaLarga(pago.hasta) : '31 de julio') + '. No se renueva automáticamente.</p>' +
+      '<p class="small">' + vigenciaAnual(pago) + '. No se renueva automáticamente.' + (renovar ? ' Se suman al final de tu plan actual.' : '') + '</p>' +
       '<button class="btn block" data-act="apple-comprar" data-producto="' + PROD_APPLE.ciclo + '"' + (c ? '' : ' disabled') + '>Comprar</button></div>' +
       '<div class="card">' + restaurar + legal + '</div>';
   }
@@ -1393,32 +1408,33 @@
     var estado = a.nivel === 'lectura'
       ? '<div class="banner warn"><b>Tu cuenta está en solo lectura.</b> ' + (a.origen === 'prueba' ? 'Tu prueba gratis terminó.' : 'Tu suscripción terminó.') + ' Tu información está completa y es tuya.</div>'
       : '<div class="banner ok"><b>' + esc(textoAcceso(a)) + '</b></div>';
-    var pago = a.pago || {}, finCiclo = pago.hasta ? fechaLarga(pago.hasta) : '', sus = pago.suscripcion;
+    var pago = a.pago || {}, sus = pago.suscripcion;
     var mensualActiva = sus && (sus.estado === 'activa' || sus.estado === 'por cancelar') && new Date(sus.hasta) > new Date();
-    var yaPagado = a.origen === 'stripe' && a.nivel === 'completo' && !mensualActiva && a.hasta && pago.hasta && new Date(a.hasta) >= new Date(pago.hasta);
+    var anual = anualTarjeta(a), renovar = anual && porRenovar(a);
     var precio = function (n) { return '$' + Number(n).toLocaleString('es-MX'); };
-    var portal = sus && sus.portal ? '<button class="btn block" data-act="suscripcion-portal">' + (mensualActiva ? 'Cambiar tarjeta, ver recibos o cancelar' : 'Ver mis recibos') + '</button>' : '';
+    var portal = sus && sus.portal ? '<button class="btn block" data-act="suscripcion-portal">' + (mensualActiva && !anual ? 'Cambiar tarjeta, ver recibos o cancelar' : 'Ver mis recibos') + '</button>' : '';
     var opciones = '';
-    if (pago.mensual) opciones += '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
+    if (pago.mensual && !renovar) opciones += '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(pago.mensual) + '</b> <span class="small muted">al mes, IVA incluido</span></p>' +
       '<p class="small">Se cobra a tu tarjeta cada mes. <b>Cancela cuando quieras</b>: conservas el acceso hasta el final del mes pagado.</p>' +
       '<button class="btn primary block" data-act="suscripcion-pagar" data-plan="mensual">Suscribirme con tarjeta</button></div>';
-    if (pago.precio) opciones += '<div class="card"><h3 style="margin-top:0">Todo el ciclo</h3>' +
+    if (pago.precio) opciones += '<div class="card"><h3 style="margin-top:0">Anual</h3>' +
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(pago.precio) + '</b> <span class="small muted">pago único, IVA incluido</span></p>' +
-      '<p class="small">Todas las herramientas hasta el ' + esc(finCiclo) + '. Sin renovación automática.' +
-      (pago.mensual ? ' Te sale más barato si usas la app más de ' + Math.floor(pago.precio / pago.mensual) + ' meses.' : '') + '</p>' +
-      '<button class="btn ' + (pago.mensual ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">' + (pago.oxxo ? 'Pagar con tarjeta u OXXO' : 'Pagar con tarjeta') + '</button>' +
-      (pago.oxxo ? '<p class="small muted" style="margin-bottom:0">En OXXO, tu pase se activa cuando pagues en la tienda.</p>' : '') + '</div>';
+      '<p class="small">' + vigenciaAnual(pago) + '. Sin renovación automática.' +
+      (renovar ? ' Se suman al final de tu plan actual.' : pago.mensual ? ' Te sale más barato si usas la app más de ' + Math.floor(pago.precio / pago.mensual) + ' meses.' : '') + '</p>' +
+      '<button class="btn ' + (pago.mensual && !renovar ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">Pagar con tarjeta</button></div>';
     var activar = IOS && pago.apple ? suscripcionApple(a, pago)
       : NATIVO
       ? ''   // En Android no se vende dentro de la app ni se menciona dónde pagar (reglas de Google Play)
-      : mensualActiva
+      : anual && !renovar
+        ? '<p class="small muted">Tu plan anual no se renueva solo. Podrás renovarlo en los últimos 60 días; el año nuevo se suma al final.</p>' + portal
+      : mensualActiva && !anual
         ? '<div class="card"><h3 style="margin-top:0">Suscripción mensual</h3><p class="small">' +
           (sus.estado === 'por cancelar' ? 'Cancelaste la renovación. Tienes acceso hasta el <b>' + esc(fechaLarga(sus.hasta)) + '</b>; después tu cuenta pasa a solo lectura.' : 'Activa. Se renueva sola cada mes con tu tarjeta.') +
           '</p>' + portal + '</div>'
-      : yaPagado || a.origen === 'cortesia' ? portal
+      : a.origen === 'cortesia' || pago.appleVigente ? portal
       : pago.disponible
-        ? (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si contratas durante tu prueba no pierdes días: el pase de ciclo cubre hasta julio, y en la mensual el primer cobro llega cuando termina tu prueba.</p>' : '') +
+        ? (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si contratas durante tu prueba no pierdes días: el año del plan anual empieza cuando termina tu prueba, y en la mensual el primer cobro llega cuando termina tu prueba.</p>' : '') +
           opciones + '<p class="small muted">Los pagos se hacen en Stripe, una plataforma segura; Sísifo no ve los datos de tu tarjeta.</p>' + portal
         : '<div class="card"><h3 style="margin-top:0">Activar suscripción</h3><p class="small" style="margin:0">Muy pronto podrás activarla aquí mismo con tarjeta. Si necesitas seguir capturando antes, escríbenos a <b>soporte@sisifo.mx</b> y te ayudamos.</p></div>';
     return '<h2>Mi suscripción</h2>' + estado +
@@ -3823,7 +3839,7 @@
     S.view = 'mas'; S.mas = 'suscripcion'; render();
     if (r === 'cancelado') return toast('No se hizo ningún cargo');
     if (r === 'portal') { api('me').then(function (u) { S.user = u; saveSession(); render(); }, function () {}); return; }
-    toast('¡Gracias! Tu pase se activa en unos segundos' + (S.user && S.user.acceso && S.user.acceso.pago && S.user.acceso.pago.oxxo ? ' (si pagaste en OXXO, cuando pagues en la tienda).' : '.'));
+    toast('¡Gracias! Tu plan se activa en unos segundos.');
     // El aviso de Stripe llega al servidor unos segundos después del regreso
     [4000, 12000].forEach(function (ms) {
       setTimeout(function () { api('me').then(function (u) { S.user = u; saveSession(); if (S.mas === 'suscripcion') render(); }, function () {}); }, ms);
