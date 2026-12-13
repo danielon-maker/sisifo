@@ -1345,8 +1345,6 @@
   }
   /** Los últimos 60 días: la misma regla con la que el servidor deja renovar. */
   function porRenovar(a) { return new Date(a.hasta) - new Date() <= 60 * 864e5; }
-  /** Con Apple solo es seguro que es el anual si faltan más de 60 días (la mensual nunca llega tan lejos). */
-  function anualActivo(a) { return anualTarjeta(a) || (a.origen === 'apple' && a.nivel === 'completo' && !!a.hasta && !porRenovar(a)); }
   /** "12 meses, hasta el 12 de diciembre de 2027" (la fecha la calcula el servidor). */
   function vigenciaAnual(pago) { return '12 meses' + (pago.hasta ? ', hasta el ' + esc(fechaLarga(pago.hasta)) : ''); }
   function textoAcceso(a) {
@@ -1354,7 +1352,7 @@
     if (a.nivel === 'lectura') return 'Solo lectura';
     if (a.origen === 'prueba') return 'Prueba gratis · ' + (a.dias === 1 ? 'queda 1 día' : 'quedan ' + a.dias + ' días');
     if (a.origen === 'cortesia') return 'Acceso completo' + (a.hasta ? ' hasta el ' + fmtDate(iso(new Date(new Date(a.hasta).getTime() - 1))) : '');
-    if (anualActivo(a)) return 'Plan anual activo hasta el ' + fechaLarga(a.hasta);
+    if (anualTarjeta(a)) return 'Plan anual activo hasta el ' + fechaLarga(a.hasta);
     var sus = a.pago && a.pago.suscripcion;
     if (a.origen === 'stripe' && sus && sus.estado === 'activa' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual activa';
     if (a.origen === 'stripe' && sus && sus.estado === 'por cancelar' && new Date(sus.hasta) > new Date()) return 'Suscripción mensual hasta el ' + fechaLarga(sus.hasta);
@@ -1378,12 +1376,11 @@
   function suscripcionApple(a, pago) {
     var restaurar = '<button class="btn sutil block" data-act="apple-restaurar">Restaurar compras</button>';
     var legal = '<p class="small muted" style="margin-bottom:0">Al comprar aceptas los <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener">Términos de uso (EULA)</a> y el <a href="aviso-privacidad.html" target="_blank" rel="noopener">Aviso de privacidad</a>.</p>';
-    var renovar = anualTarjeta(a) && porRenovar(a);
-    if (pago.appleVigente && a.origen === 'apple' && anualActivo(a)) {
-      return '<div class="card"><h3 style="margin-top:0">Tu plan anual</h3><p class="small">Lo compraste con tu cuenta de Apple. No se renueva automáticamente.</p>' + restaurar + '</div>';
-    }
+    var sus = pago.suscripcion, mensualSinCancelar = !!sus && sus.estado === 'activa' && new Date(sus.hasta) > new Date();
+    var renovar = anualTarjeta(a) && porRenovar(a) && !mensualSinCancelar;
+    // El servidor no dice si la compra de Apple es mensual o anual: el texto sirve para las dos.
     if (pago.appleVigente) {
-      return '<div class="card"><h3 style="margin-top:0">Tu suscripción en iPhone</h3><p class="small">Se administra en los Ajustes de tu iPhone (tu cuenta de Apple). Ahí puedes cambiar de plan o cancelar la renovación.</p>' +
+      return '<div class="card"><h3 style="margin-top:0">Tu suscripción en iPhone</h3><p class="small">La compraste con tu cuenta de Apple. Si es mensual, puedes cambiarla o cancelar la renovación en los Ajustes de tu iPhone. El plan anual no se renueva solo.</p>' +
         '<button class="btn block" data-act="apple-administrar">Administrar suscripción</button>' + restaurar + '</div>';
     }
     if (a.nivel === 'completo' && a.origen !== 'prueba' && !renovar) return '<div class="card">' + restaurar + '</div>';
@@ -1412,30 +1409,36 @@
     var mensualActiva = sus && (sus.estado === 'activa' || sus.estado === 'por cancelar') && new Date(sus.hasta) > new Date();
     var anual = anualTarjeta(a), renovar = anual && porRenovar(a);
     var precio = function (n) { return '$' + Number(n).toLocaleString('es-MX'); };
-    var portal = sus && sus.portal ? '<button class="btn block" data-act="suscripcion-portal">' + (mensualActiva && !anual ? 'Cambiar tarjeta, ver recibos o cancelar' : 'Ver mis recibos') + '</button>' : '';
+    var portal = sus && sus.portal ? '<button class="btn block" data-act="suscripcion-portal">' + (mensualActiva ? 'Cambiar tarjeta, ver recibos o cancelar' : 'Ver mis recibos') + '</button>' : '';
     var opciones = '';
     if (pago.mensual && !renovar) opciones += '<div class="card"><h3 style="margin-top:0">Mensual</h3>' +
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(pago.mensual) + '</b> <span class="small muted">al mes, IVA incluido</span></p>' +
       '<p class="small">Se cobra a tu tarjeta cada mes. <b>Cancela cuando quieras</b>: conservas el acceso hasta el final del mes pagado.</p>' +
       '<button class="btn primary block" data-act="suscripcion-pagar" data-plan="mensual">Suscribirme con tarjeta</button></div>';
-    if (pago.precio) opciones += '<div class="card"><h3 style="margin-top:0">Anual</h3>' +
+    var opcionAnual = !pago.precio ? '' : '<div class="card"><h3 style="margin-top:0">Anual</h3>' +
       '<p style="font-size:1.6em;margin:4px 0"><b>' + precio(pago.precio) + '</b> <span class="small muted">pago único, IVA incluido</span></p>' +
       '<p class="small">' + vigenciaAnual(pago) + '. Sin renovación automática.' +
       (renovar ? ' Se suman al final de tu plan actual.' : pago.mensual ? ' Te sale más barato si usas la app más de ' + Math.floor(pago.precio / pago.mensual) + ' meses.' : '') + '</p>' +
       '<button class="btn ' + (pago.mensual && !renovar ? '' : 'primary ') + 'block" data-act="suscripcion-pagar" data-plan="ciclo">Pagar con tarjeta</button></div>';
+    opciones += opcionAnual;
+    var notaStripe = '<p class="small muted">Los pagos se hacen en Stripe, una plataforma segura; Sísifo no ve los datos de tu tarjeta.</p>';
+    var notaAnual = '<p class="small muted">Tu plan anual no se renueva solo. Podrás renovarlo en los últimos 60 días; el año nuevo se suma al final.</p>';
     var activar = IOS && pago.apple ? suscripcionApple(a, pago)
       : NATIVO
       ? ''   // En Android no se vende dentro de la app ni se menciona dónde pagar (reglas de Google Play)
-      : anual && !renovar
-        ? '<p class="small muted">Tu plan anual no se renueva solo. Podrás renovarlo en los últimos 60 días; el año nuevo se suma al final.</p>' + portal
-      : mensualActiva && !anual
+      : mensualActiva
         ? '<div class="card"><h3 style="margin-top:0">Suscripción mensual</h3><p class="small">' +
-          (sus.estado === 'por cancelar' ? 'Cancelaste la renovación. Tienes acceso hasta el <b>' + esc(fechaLarga(sus.hasta)) + '</b>; después tu cuenta pasa a solo lectura.' : 'Activa. Se renueva sola cada mes con tu tarjeta.') +
-          '</p>' + portal + '</div>'
+          (sus.estado !== 'por cancelar' ? 'Activa. Se renueva sola cada mes con tu tarjeta.'
+            : anual ? 'Cancelaste la renovación. Tu plan anual sigue activo.'
+            : 'Cancelaste la renovación. Tienes acceso hasta el <b>' + esc(fechaLarga(sus.hasta)) + '</b>; después tu cuenta pasa a solo lectura.') +
+          '</p>' + portal + '</div>' +
+          // Con la mensual sin cancelar, el servidor no deja pagar el anual
+          (!anual ? '' : !renovar ? notaAnual : sus.estado === 'por cancelar' && pago.disponible ? opcionAnual + notaStripe : '')
+      : anual && !renovar ? notaAnual + portal
       : a.origen === 'cortesia' || pago.appleVigente ? portal
       : pago.disponible
         ? (a.origen === 'prueba' && a.nivel === 'completo' ? '<p class="small muted">Si contratas durante tu prueba no pierdes días: el año del plan anual empieza cuando termina tu prueba, y en la mensual el primer cobro llega cuando termina tu prueba.</p>' : '') +
-          opciones + '<p class="small muted">Los pagos se hacen en Stripe, una plataforma segura; Sísifo no ve los datos de tu tarjeta.</p>' + portal
+          opciones + notaStripe + portal
         : '<div class="card"><h3 style="margin-top:0">Activar suscripción</h3><p class="small" style="margin:0">Muy pronto podrás activarla aquí mismo con tarjeta. Si necesitas seguir capturando antes, escríbenos a <b>soporte@sisifo.mx</b> y te ayudamos.</p></div>';
     return '<h2>Mi suscripción</h2>' + estado +
       '<div class="card"><h3 style="margin-top:0">Todas las herramientas. Una sola suscripción.</h3>' +
