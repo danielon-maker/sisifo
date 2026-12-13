@@ -797,9 +797,10 @@
   }
 
   // ===================== Historial del navegador (Atrás y Adelante) =====================
-  // Solo en la web: en la app de tiendas el botón Atrás de Android tiene su propio manejo. La vista va en
-  // history.state y la dirección no cambia, así que recargar nunca da 404.
-  var HISTORIAL = !NATIVO && !!(window.history && history.pushState);
+  // En la web y en la app de iPhone (ahí el gesto de deslizar desde la orilla usa este historial). En Android
+  // no: su botón Atrás tiene su propio manejo. La vista va en history.state y la dirección no cambia, así que
+  // recargar nunca da 404.
+  var HISTORIAL = (!NATIVO || IOS) && !!(window.history && history.pushState);
   // Cada ventana abierta (modal o diálogo) agrega una entrada encima de la de su vista, con ven = 1, 2…
   // i y ven: posición y ventanas de la entrada actual. volver: el cambio viene de un botón "‹ volver".
   // esperando: se movió el historial desde aquí solo para ajustarlo. viajando: se repite un Atrás ya confirmado.
