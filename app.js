@@ -1404,7 +1404,7 @@
     var a = acceso();
     var estado = a.nivel === 'lectura'
       ? '<div class="banner warn"><b>Tu cuenta está en solo lectura.</b> ' + (a.origen === 'prueba' ? 'Tu prueba gratis terminó.' : 'Tu suscripción terminó.') + ' Tu información está completa y es tuya.</div>'
-      : '<div class="banner ok"><b>' + esc(textoAcceso(a)) + '</b></div>';
+      : '<div class="banner ok"><b>' + esc(a.pago && a.pago.appleVigente ? 'Suscripción de Apple activa · se administra en Ajustes de tu iPhone' : textoAcceso(a)) + '</b></div>';
     var pago = a.pago || {}, sus = pago.suscripcion;
     var mensualActiva = sus && (sus.estado === 'activa' || sus.estado === 'por cancelar') && new Date(sus.hasta) > new Date();
     var anual = anualTarjeta(a), renovar = anual && porRenovar(a);
