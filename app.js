@@ -381,12 +381,13 @@
       Q.sinRed = true;
       return DB.get(claveGrupo(gid)).then(function (d) { if (!d) throw new Error('Sin conexión, y este grupo todavía no se ha abierto en este celular'); return d; });
     }).then(function (d) {
-      if (gid !== S.grupoId) return;
+      if (gid !== S.grupoId) return false;
       ponerDatos(d, gid);
       S.loading = false;
       if (!silent) { S.asis = null; S.ex.key = null; S.disc.key = null; S.carga.key = null; }
       render();
-    }).catch(function (e) { S.loading = false; toast(e.message, true); render(); });
+      return true;
+    }).catch(function (e) { S.loading = false; toast(e.message, true); render(); return false; });
   }
 
   function refresh() { return loadGroupData(true); }
@@ -1556,7 +1557,7 @@
         : 'Pasas el detalle de tu libreta y la app calcula las calificaciones con tus porcentajes.') + '</p></div>';
     html += '<div class="banner info small">' + (G.actual
       ? 'De <b>' + esc(p.nombre) + '</b> pasa solo lo que tenías antes de usar la app; lo que captures día a día se suma.'
-      : 'Ten a la mano tu <b>libreta</b> y la <b>boleta de ' + esc(p.nombre) + '</b>.') + ' Cada paso abre la pantalla donde se captura y te regresa aquí al guardar.</div>';
+      : 'Ten a la mano tu <b>libreta</b> y la <b>boleta de ' + esc(p.nombre) + '</b>.') + ' Cada paso abre la pantalla donde se captura; al guardar te lleva a la siguiente materia que falte y, al terminar el paso, a Inicio.</div>';
     var n = 0;
     html += '<div class="list">' + G.pasos.map(function (x) {
       n++;
@@ -1578,7 +1579,7 @@
     var p = S.data.periodos.filter(function (x) { return x.id === S.guia.pid; })[0]; if (!p) return '';
     var G = guiaPasos(p), x = G.pasos.filter(function (y) { return y.id === S.guia.paso; })[0]; if (!x) return '';
     var det = x.avance ? ' (' + x.avance.n + ' de ' + x.avance.de + ' materias)' : '';
-    var nota = x.id === 'revisar' ? 'Compara la columna del promedio con tu boleta.' : x.avance ? 'Al guardar sigues con la siguiente materia.' : 'Al guardar regresas a la guía.';
+    var nota = x.id === 'revisar' ? 'Compara la columna del promedio con tu boleta.' : x.avance ? 'Al guardar sigues con la siguiente materia.' : 'Al guardar regresas a Inicio.';
     return '<div class="banner info small guia-franja"><div class="row nowrap"><span class="grow">📒 <b>Guía ' + esc(p.nombre) + '</b> · ' + x.titulo + det + '</span>' +
       '<button class="btn" style="min-height:34px;padding:0 10px;flex:none" data-act="guia-volver">Ver guía</button></div>' +
       '<div class="muted" style="margin-top:4px">' + nota + '</div>' +
@@ -1586,11 +1587,11 @@
   }
 
   /** Abre la pantalla de un paso (y la materia que falta, si es por materia). */
-  function guiaIrPaso(id) {
+  function guiaIrPaso(id, materiaElegida) {
     var p = S.data.periodos.filter(function (x) { return x.id === S.guia.pid; })[0]; if (!p) return;
     var x = guiaPasos(p).pasos.filter(function (y) { return y.id === id; })[0]; if (!x) return;
-    var materia = (x.pendientes && x.pendientes[0]) || (CAMPOS()[0] || {}).id;
-    S.periodoId = p.id; S.guia.paso = id; S.guia.activa = true;
+    var materia = materiaElegida || (x.pendientes && x.pendientes[0]) || (CAMPOS()[0] || {}).id;
+    S.periodoId = p.id; S.guia.paso = id; S.guia.activa = true; S.guia.tok = (S.guia.tok || 0) + 1;
     S.ex.key = null; S.disc.key = null; S.carga.key = null; S.pts.key = null; S.trab.editing = null; S.asis = null;
     if (id === 'alumnos') { S.view = 'mas'; S.mas = 'alumnos'; }
     else if (id === 'asis') { S.view = 'mas'; S.mas = 'carga'; S.carga.concepto = 'ASIS'; }
@@ -1602,13 +1603,58 @@
     render(); window.scrollTo(0, 0);
   }
   function guiaAbrir() { S.view = 'mas'; S.mas = 'guia'; if (S.guia) { S.guia.activa = false; S.periodoId = S.guia.pid; } render(); window.scrollTo(0, 0); }
-  /** Después de guardar dentro de un paso: la siguiente materia que falte, o de vuelta a la guía. */
-  function guiaDespuesDeGuardar() {
-    if (!S.guia || !S.guia.activa) return false;
-    var p = S.data.periodos.filter(function (x) { return x.id === S.guia.pid; })[0];
+  /** Dónde está la pantalla de captura (para saber si sigue igual cuando termina un guardado). */
+  function guiaPantalla() { return [S.grupoId, S.periodoId, S.view, S.mas, S.carga.concepto, S.ex.tipo, S.ex.campo].join('|'); }
+  /** Foto de la guía al tocar Guardar. null si no se está en un paso de la guía. materia: la que se guarda (si el paso es por materia). */
+  function guiaContexto(materia) {
+    if (!S.guia || !S.guia.activa) return null;
+    return { guia: S.guia, tok: S.guia.tok, pid: S.guia.pid, paso: S.guia.paso, pantalla: guiaPantalla(), materia: materia || null };
+  }
+  /** Sigue siendo la misma guía, el mismo paso y la misma pantalla de cuando se tocó Guardar. */
+  function guiaVigente(c) {
+    return !!c && S.guia === c.guia && S.guia.activa && S.guia.tok === c.tok && S.guia.pid === c.pid && S.guia.paso === c.paso && guiaPantalla() === c.pantalla;
+  }
+  /** Deja la guía y va a Inicio (donde sigue la tarjeta «Seguir con…»). */
+  function guiaInicio() {
+    if (S.guia) S.guia.activa = false;
+    S.view = 'inicio'; S.mas = null; S.dirty = false;
+    S.ex.key = null; S.disc.key = null; S.carga.key = null; S.pts.key = null; S.trab.editing = null; S.asis = null;
+    render(); window.scrollTo(0, 0);
+  }
+  /**
+   * Después de guardar dentro de un paso: la siguiente materia que falte, o Inicio si el paso quedó completo
+   * (los pasos de un solo guardado también van a Inicio). Recibe la foto de guiaContexto(); si la pantalla o el grupo
+   * cambiaron mientras se guardaba, no mueve nada y devuelve false. Las materias que se acaban de guardar no se
+   * vuelven a ofrecer en esta guía aunque sigan contando como pendientes (por ejemplo, con total 0).
+   */
+  function guiaDespuesDeGuardar(c) {
+    if (!c) return false;
+    if (S.guia === c.guia && c.materia) { var h = S.guia.hechas = S.guia.hechas || {}; (h[c.paso] = h[c.paso] || {})[c.materia] = true; }
+    if (!guiaVigente(c)) return false;
+    var p = S.data && S.data.periodos.filter(function (x) { return x.id === S.guia.pid; })[0];
     var x = p && guiaPasos(p).pasos.filter(function (y) { return y.id === S.guia.paso; })[0];
-    if (x && x.pendientes && x.pendientes.length) guiaIrPaso(x.id); else guiaAbrir();
+    var hechas = (S.guia.hechas || {})[c.paso] || {};
+    var faltan = x && x.pendientes ? x.pendientes.filter(function (m) { return !hechas[m]; }) : [];
+    if (faltan.length) {
+      var orden = CAMPOS().map(function (m) { return m.id; }), i = orden.indexOf(c.materia);
+      var sig = faltan.filter(function (m) { return orden.indexOf(m) > i; })[0] || faltan[0];
+      guiaIrPaso(c.paso, sig);
+    } else guiaInicio();
     return true;
+  }
+
+  /**
+   * Cierra un guardado de Totales de la libreta. Solo toca el borrador y el aviso de cambios si la pantalla sigue siendo
+   * la que se guardó (si ya estás en otra materia u otra pantalla, ese borrador es tuyo y no se borra). Si el guardado
+   * subió pero no se pudo traer lo nuevo, te quedas donde estás: no se avanza con datos viejos.
+   */
+  function despuesDeGuardarCarga(pant, cg, ok) {
+    var igual = guiaPantalla() === pant;
+    if (!igual) { guiaDespuesDeGuardar(cg); return; }
+    S.dirty = false;
+    if (!ok) { toast('Se guardó, pero no se pudo actualizar la pantalla. Revisa tu conexión y vuelve a entrar a Totales.', true); return; }
+    S.carga.key = null;
+    if (!guiaDespuesDeGuardar(cg)) render();
   }
 
   function viewInicio() {
@@ -1970,20 +2016,21 @@
   /** Ventana para pegar calificaciones desde Excel u otro lado. tipo: 'ex' | 'disc' */
   function modalPegar(tipo) {
     var kp = tipo === 'pts' ? conceptoPorClave(S.ex.campo.slice(2)) : null;
-    var max = tipo === 'ex' ? Number(S.ex.reactivos) : kp ? kp.max : S.data.grupo.disciplinaMax;
+    var max = tipo === 'ex' ? Number(S.ex.reactivos) : tipo === 'carga' ? (Number(S.carga.total) > 0 ? Number(S.carga.total) : Infinity) : kp ? kp.max : S.data.grupo.disciplinaMax;
+    if (tipo === 'carga' && S.carga.concepto.indexOf('TRAB_') !== 0) return;
     if (tipo === 'ex' && !(max > 0)) return toast('Primero escribe el número de reactivos', true);
-    openModal('<div class="row"><h2 class="grow">Pegar ' + (tipo === 'ex' ? 'aciertos' : kp ? esc(kp.nombre.toLowerCase()) : 'puntos de disciplina') + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
+    openModal('<div class="row"><h2 class="grow">Pegar ' + (tipo === 'ex' ? 'aciertos' : tipo === 'carga' ? 'trabajos entregados' : kp ? esc(kp.nombre.toLowerCase()) : 'puntos de disciplina') + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
       '<p class="muted small">Copia la columna desde Excel (o escribe un renglón por alumno) y pégala aquí. Puede ser:</p>' +
-      '<ul class="muted small" style="margin:0 0 8px;padding-left:18px"><li>Solo los números, en el orden de la lista. Un renglón vacío o “F” = ' + (tipo === 'ex' ? 'faltó' : 'sin dato') + '.</li><li>Número de lista y valor: <code>5 18</code></li><li>Nombre y valor: <code>Acosta Angel 18</code></li></ul>' +
+      '<ul class="muted small" style="margin:0 0 8px;padding-left:18px"><li>Solo los números, ' + (tipo === 'carga' ? 'un renglón por alumno, en el mismo orden que ves en la pantalla (si copias menos o más renglones, o algo que no sea número, no se llena nada hasta que lo corrijas). Un renglón vacío = sin dato; 0 = no entregó ningún trabajo' : 'en el orden de la lista. Un renglón vacío o “F” = ' + (tipo === 'ex' ? 'faltó' : 'sin dato')) + '.</li>' + (tipo === 'carga' ? '' : '<li>Número de lista y valor: <code>5 18</code></li><li>Nombre y valor: <code>Acosta Angel 18</code></li>') + '</ul>' +
       '<textarea id="pegar-texto" style="min-height:180px;font-family:ui-monospace,monospace" placeholder="18&#10;16&#10;17&#10;…"></textarea>' +
       '<div id="pegar-resultado" class="small" style="margin:8px 0"></div>' +
-      '<div class="row"><button class="btn grow" data-act="pegar-revisar" data-tipo="' + tipo + '" data-max="' + max + '">Revisar</button><button class="btn primary grow" data-act="pegar-aplicar" data-tipo="' + tipo + '" data-max="' + max + '" disabled>Llenar lista</button></div>' +
+      '<div class="row"><button class="btn grow" data-act="pegar-revisar" data-tipo="' + tipo + '" data-max="' + max + '" data-concepto="' + esc(tipo === 'carga' ? S.carga.concepto : '') + '">Revisar</button><button class="btn primary grow" data-act="pegar-aplicar" data-tipo="' + tipo + '" data-max="' + max + '" data-concepto="' + esc(tipo === 'carga' ? S.carga.concepto : '') + '" disabled>Llenar lista</button></div>' +
       '<p class="muted small" style="margin-top:8px">Después de llenar la lista revisa los valores y toca <b>Guardar</b>.</p>');
     setTimeout(function () { var t = document.getElementById('pegar-texto'); if (t) t.focus(); }, 50);
   }
 
   function revisarPegado(el) {
-    var res = Pegado.interpretar(document.getElementById('pegar-texto').value, alumnosActivos(), { max: Number(el.dataset.max) });
+    var res = Pegado.interpretar(document.getElementById('pegar-texto').value, alumnosActivos(), { max: Number(el.dataset.max), estricto: el.dataset.tipo === 'carga' });
     var out = document.getElementById('pegar-resultado');
     out.innerHTML = '<div class="banner ' + (res.problemas.length ? 'warn' : 'ok') + '" style="margin:0"><b>' + res.asignados + ' de ' + alumnosActivos().length + ' alumnos</b> se llenarán' +
       (res.modo === 'nombre' ? ' (buscando por nombre)' : ' (por orden de lista)') + '.' +
@@ -2634,6 +2681,8 @@
     var p = periodo();
     if (!p) return '<div class="banner warn">Configura los periodos primero.</div>';
     var C = S.carga, key = p.id + '|' + C.concepto + '|' + S.data.carga.length;
+    // Con cambios sin guardar en esta misma materia, que lleguen datos nuevos (por ejemplo el refresco de otro guardado) no borra el borrador.
+    if (C.key && C.key !== key && S.dirty && C.key.indexOf(p.id + '|' + C.concepto + '|') === 0) C.key = key;
     if (C.key !== key) {
       var ix = Calc.indexar(S.data), m = ix.carga[p.id + '|' + C.concepto] || {};
       C.total = m.TOTAL || ''; C.valores = {};
@@ -2647,6 +2696,7 @@
       '<div class="chips" style="margin-bottom:10px">' + conceptos.map(function (c) { return '<button class="chip' + (c[0] === C.concepto ? ' active' : '') + '" data-act="carga-concepto" data-v="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>' +
       '<div class="card"><label class="field"><span>' + (C.concepto === 'ASIS' ? 'Días de clase registrados en la libreta' : 'Trabajos registrados en la libreta') + '</span><input type="number" min="0"' + (C.concepto === 'ASIS' ? ' max="' + diasLibretaMax(p) + '"' : '') + ' inputmode="numeric" data-input="carga-total" value="' + esc(C.total) + '"></label>' +
         (C.concepto === 'ASIS' ? '<p class="muted small" style="margin:6px 0 0">Máximo <b>' + diasLibretaMax(p) + '</b>: los días de clase de ' + esc(p.nombre) + ' que ya pasaron, sin contar los días sin clase ni los que ya registraste en la app.</p>' : '') + '</div>' +
+      (C.concepto.indexOf('TRAB_') === 0 ? '<div class="row" style="margin-bottom:10px"><button class="btn" data-act="pegar-abrir" data-tipo="carga">📋 Pegar lista</button></div>' : '') +
       '<div class="list">' + alumnosActivos().map(function (a) {
         return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" inputmode="decimal" data-input="carga" data-id="' + a.id + '" value="' + esc(C.valores[a.id]) + '"></div>';
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="carga-guardar">Guardar totales</button></div></div>';
@@ -3297,7 +3347,7 @@
     'guia-modo': function (el) { guiaMarcar(S.guia.pid, 'modo', el.dataset.v); render(); },
     'guia-paso': function (el) { if (!confirmLeave()) return; guiaIrPaso(el.dataset.v); },
     'guia-disc-listo': function () { guiaMarcar(S.guia.pid, 'disc', true); render(); },
-    'guia-revisado': function () { guiaMarcar(S.guia.pid, 'revisado', true); toast('Listo, ' + (periodo() ? periodo().nombre : 'el trimestre') + ' coincide con tu boleta'); guiaAbrir(); },
+    'guia-revisado': function () { guiaMarcar(S.guia.pid, 'revisado', true); toast('Listo, ' + (periodo() ? periodo().nombre : 'el trimestre') + ' coincide con tu boleta'); guiaInicio(); },
     'guia-ocultar': async function () {
       if (!(await Dlg.confirmar({ titulo: '¿Ocultar la guía de Inicio?', texto: 'La encuentras cuando quieras en Más → Pasar mis trimestres.', no: 'Cancelar', si: 'Ocultar' }))) return;
       var v = guiaPref(); v.oculto = true; guiaGuardar(v); render();
@@ -3382,10 +3432,11 @@
       var bad = Object.keys(X.valores).filter(function (k) { var v = X.valores[k]; return v !== '' && (Number(v) < 0 || Number(v) > Number(X.reactivos)); });
       if (bad.length) return toast('Hay aciertos mayores que el número de reactivos', true);
       var res = Object.keys(X.valores).map(function (k) { return { alumnoId: k, aciertos: X.valores[k] === '' ? null : Number(X.valores[k]) }; });
+      var cg = X.tipo === 'trimestral' ? guiaContexto(X.campo) : null, pant = guiaPantalla();
       var perEx = X.tipo === 'diagnostico' ? Calc.periodoDiag(S.data, S.periodoId) : S.periodoId, pEx = periodo();
       guardarCaptura(el, 'saveExam', { grupoId: S.grupoId, examen: { tipo: X.tipo, campo: X.campo, periodoId: S.periodoId, reactivos: Number(X.reactivos) }, resultados: res },
         'ex|' + S.grupoId + '|' + X.tipo + '|' + X.campo + '|' + perEx, (X.tipo === 'diagnostico' ? 'Examen diagnóstico' + (perEx && pEx ? ' ' + pEx.nombre : '') : 'Examen ' + (pEx ? pEx.nombre : '')) + ' · ' + campoNombre(X.campo), 'Examen guardado')
-        .then(function () { S.dirty = false; X.key = null; if (X.tipo !== 'trimestral' || !guiaDespuesDeGuardar()) render(); });
+        .then(function () { if (guiaPantalla() === pant) { S.dirty = false; X.key = null; } if (X.tipo !== 'trimestral' || !guiaDespuesDeGuardar(cg)) render(); });
     },
     'ex-eliminar': async function (el) {
       var ex = Calc.examenDe(S.data, S.periodoId, S.ex.campo, S.ex.tipo);
@@ -3404,7 +3455,9 @@
     'pegar-revisar': function (el) { revisarPegado(el); },
     'pegar-aplicar': function (el) {
       var res = revisarPegado(el);
-      var dest = el.dataset.tipo === 'ex' ? S.ex.valores : el.dataset.tipo === 'pts' ? S.pts.valores : S.disc.valores;
+      if (el.dataset.tipo === 'carga' && (S.carga.concepto !== el.dataset.concepto || !S.carga.valores)) { closeModal(); return toast('Cambiaste de pantalla: vuelve a pegar la lista', true); }
+      if (!res.asignados) return;
+      var dest = el.dataset.tipo === 'ex' ? S.ex.valores : el.dataset.tipo === 'pts' ? S.pts.valores : el.dataset.tipo === 'carga' ? S.carga.valores : S.disc.valores;
       Object.keys(res.valores).forEach(function (k) { dest[k] = res.valores[k]; });
       S.dirty = true; closeModal(); render();
       toast(res.asignados + ' alumnos llenados. Revisa y toca Guardar.');
@@ -3437,15 +3490,17 @@
     'disc-guardar': function (el) {
       var D = S.disc;
       var regs = Object.keys(D.valores).map(function (k) { return { alumnoId: k, puntos: D.valores[k] === '' ? null : Number(D.valores[k]) }; });
-      var pD = periodo();
+      var pD = periodo(), cg = guiaContexto(null), pant = guiaPantalla();
       guardarCaptura(el, 'saveDisciplina', { grupoId: S.grupoId, periodoId: S.periodoId, registros: regs }, 'disc|' + S.grupoId + '|' + S.periodoId, 'Disciplina · ' + (pD ? pD.nombre : ''), 'Disciplina guardada')
-        .then(function () { S.dirty = false; D.key = null; if (!guiaDespuesDeGuardar()) render(); });
+        .then(function () { if (guiaPantalla() === pant) { S.dirty = false; D.key = null; } if (!guiaDespuesDeGuardar(cg)) render(); });
     },
 
     // Carga inicial
     'carga-concepto': function (el) { if (!confirmLeave()) return; S.carga.concepto = el.dataset.v; S.carga.key = null; render(); },
     'carga-guardar': async function (el) {
       var C = S.carga, total = Number(C.total) || 0, esAsis = C.concepto === 'ASIS';
+      var pant = guiaPantalla();
+      var cg = guiaContexto(/^(TRAB|FINAL)_/.test(C.concepto) ? C.concepto.replace(/^(TRAB|FINAL)_/, '') : null);
       if (C.concepto.indexOf('FINAL_') === 0) {
         var ids0 = Object.keys(C.valores), con = ids0.filter(function (k) { return C.valores[k] !== ''; });
         var malas = con.filter(function (k) { var v = Number(C.valores[k]); return isNaN(v) || v < 0 || v > 10; });
@@ -3453,7 +3508,7 @@
         if (con.length && con.length < ids0.length && !(await Dlg.confirmar({ titulo: plural(ids0.length - con.length, 'alumno', 'alumnos') + ' sin calificación', texto: 'A ellos se les calcula con lo que haya capturado en la app. ¿Guardar así?', no: 'Revisar', si: 'Guardar' }))) return;
         var regsF = ids0.map(function (k) { return { alumnoId: k, valor: C.valores[k] === '' ? null : Number(C.valores[k]) }; });
         return busy(el, api('saveCarga', { grupoId: S.grupoId, periodoId: S.periodoId, concepto: C.concepto, total: con.length ? 10 : 0, registros: regsF }), 'Calificaciones guardadas')
-          .then(function () { S.dirty = false; C.key = null; return refresh(); }).then(guiaDespuesDeGuardar);
+          .then(function () { return refresh(); }).then(function (ok) { despuesDeGuardarCarga(pant, cg, ok); }, function () {});
       }
       if (esAsis && periodo() && total > diasLibretaMax(periodo())) return toast('En ' + periodo().nombre + ' solo caben ' + diasLibretaMax(periodo()) + ' días de la libreta: son los días de clase que ya pasaron, sin contar los que registraste en la app.', true);
       var ids = Object.keys(C.valores);
@@ -3467,7 +3522,7 @@
       }
       var regs = ids.map(function (k) { return { alumnoId: k, valor: C.valores[k] === '' ? null : Number(C.valores[k]) }; });
       busy(el, api('saveCarga', { grupoId: S.grupoId, periodoId: S.periodoId, concepto: C.concepto, total: Number(C.total) || 0, registros: regs }), 'Totales guardados')
-        .then(function () { S.dirty = false; C.key = null; return refresh(); }).then(guiaDespuesDeGuardar);
+        .then(function () { return refresh(); }).then(function (ok) { despuesDeGuardarCarga(pant, cg, ok); }, function () {});
     },
 
     // Alumnos
@@ -3478,7 +3533,8 @@
       var F = FORMATOS[S.data.grupo.formatoNombre];
       if (F && !(await Dlg.confirmar({ titulo: '¿Están escritos así?', texto: 'En este grupo los nombres van con ' + F.corto + '. Ejemplo: ' + F.ej + '\n\nVas a agregar ' + plural(lines.length, 'alumno', 'alumnos') + ':\n' + lines.slice(0, 10).join('\n') + (lines.length > 10 ? '\n…y ' + (lines.length - 10) + ' más' : ''), no: 'Corregir', si: 'Agregar' }))) return;
       var alumnos = lines.map(function (n) { return { nombre: n }; });
-      busy(el, api('saveStudents', { grupoId: S.grupoId, alumnos: alumnos }), lines.length + ' alumno(s) agregado(s)').then(function () { S.asis = null; return refresh(); }).then(guiaDespuesDeGuardar);
+      var cg = guiaContexto(null);
+      busy(el, api('saveStudents', { grupoId: S.grupoId, alumnos: alumnos }), lines.length + ' alumno(s) agregado(s)').then(function () { S.asis = null; return refresh(); }).then(function (ok) { if (ok) guiaDespuesDeGuardar(cg); }, function () {});
     },
 
     // Periodos
@@ -3768,6 +3824,7 @@
     }
     if (k === 'periodo') {
       if (!confirmLeave()) { e.target.value = S.periodoId; return; }
+      if (S.guia) S.guia.activa = false;   // otro trimestre: el paso de la guía ya no es el de esta pantalla
       S.periodoId = e.target.value; S.ex.key = null; S.disc.key = null; S.carga.key = null; S.trab.editing = null; render();
     } else if (k === 'ex-materia') {
       if (!confirmLeave()) { e.target.value = S.ex.campo; return; }

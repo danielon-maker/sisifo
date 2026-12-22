@@ -32,6 +32,36 @@
   }
 
   /**
+   * Modo estricto (Trabajos de la libreta): una sola columna, un renglón por alumno, en el orden dado (el de la pantalla).
+   * Renglón vacío = alumno sin dato; 0 es 0. Si la cantidad de renglones no coincide, o algún valor no es un número válido,
+   * no se llena nada (res.bloqueado) y se explica qué revisar: así ningún valor se corre a otro alumno ni se vuelve vacío en silencio.
+   * Los renglones vacíos de sobra al final se ignoran; no hay dato que perder.
+   */
+  function columnaEstricta(texto, alumnos, opts) {
+    var max = opts.max == null ? Infinity : Number(opts.max);
+    var lineas = String(texto || '').replace(/\r/g, '').split('\n');
+    while (lineas.length > alumnos.length && !lineas[lineas.length - 1].trim()) lineas.pop();
+    var res = { valores: {}, asignados: 0, problemas: [], modo: 'orden', bloqueado: false };
+    var extra = lineas.length - alumnos.length;
+    if (lineas.length < alumnos.length) res.problemas.push('Pegaste ' + lineas.length + ' renglones y hay ' + alumnos.length + ' alumnos (faltan ' + (alumnos.length - lineas.length) + '). Agrega los renglones que faltan, vacíos si no hay dato.');
+    else if (extra > 0) res.problemas.push('Pegaste ' + lineas.length + ' renglones y hay ' + alumnos.length + ' alumnos (sobran ' + extra + '). Quita los renglones de más.');
+    lineas.forEach(function (linea, i) {
+      var txt = linea.trim();
+      if (!txt) return;
+      var v = /^[0-9]+([.,][0-9]+)?$/.test(txt) ? numero(txt) : null;
+      if (v == null) res.problemas.push('Renglón ' + (i + 1) + ': "' + txt + '" no es un número. Déjalo vacío si no hay dato.');
+      else if (v > max) res.problemas.push('Renglón ' + (i + 1) + ': ' + v + ' es más que el total (' + max + ').');
+    });
+    if (res.problemas.length) {
+      res.bloqueado = true;
+      res.problemas.push('No se llenó nada para no mover valores a otro alumno. Corrige el texto y vuelve a revisar.');
+      return res;
+    }
+    alumnos.forEach(function (a, i) { var t = lineas[i].trim(); res.valores[a.id] = t ? numero(t) : ''; res.asignados++; });
+    return res;
+  }
+
+  /**
    * @param texto lo pegado
    * @param alumnos activos [{id, num, nombre}] en orden de lista
    * @param opts { max, decimales }
@@ -39,6 +69,7 @@
    */
   function interpretar(texto, alumnos, opts) {
     opts = opts || {};
+    if (opts.estricto) return columnaEstricta(texto, alumnos, opts);
     var max = opts.max == null ? Infinity : Number(opts.max);
     var lineas = String(texto || '').replace(/\r/g, '').split('\n');
     while (lineas.length && !lineas[lineas.length - 1].trim()) lineas.pop();
