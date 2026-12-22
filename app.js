@@ -3027,7 +3027,7 @@
         // Grupo nuevo sin escuela: avisamos antes de guardar. Cerrar el aviso deja la captura como está.
         var paso = (!g.id && !p.cct) ? Dlg.elegir({
           titulo: 'Este grupo no tiene escuela',
-          texto: 'Con la escuela, el grupo queda ligado a su CCT y a su calendario oficial. Puedes buscarla ahora o agregarla después en Mi grupo.',
+          texto: 'Puedes buscar tu escuela ahora o agregarla después en Más → Mi grupo.',
           opciones: [
             { texto: 'Buscar escuela', v: 'buscar' },
             { texto: 'Continuar sin escuela', v: 'seguir' }
