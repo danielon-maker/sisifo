@@ -2627,9 +2627,96 @@
     var F = FORMATOS[fmt];
     return '<div class="card stack" style="margin-top:14px"><h3>Agregar alumnos</h3>' +
       '<div class="banner info small" style="margin:0">📌 En este grupo los nombres se escriben con <b>' + F.corto + '</b>.<br>Ejemplo: <b>' + F.ej + '</b> <a href="#" data-act="formato-cambiar" style="margin-left:6px">cambiar</a></div>' +
-      '<p class="muted small" style="margin:0">Uno por renglón. Se acomodan en orden alfabético automáticamente.</p>' +
-      '<textarea id="nuevos-alumnos" placeholder="' + F.ej + '" autocapitalize="characters" spellcheck="false"></textarea><button class="btn primary" data-act="alumnos-agregar">Agregar</button></div>';
+      '<p class="muted small" style="margin:0">Uno por renglón, o pega las columnas desde Excel. Antes de agregar vas a ver una vista previa para revisarla. Se acomodan en orden alfabético automáticamente.</p>' +
+      '<textarea id="lista-cruda" placeholder="' + F.ej + '" autocapitalize="characters" spellcheck="false"></textarea><button class="btn primary" data-act="lista-revisar">Revisar lista</button></div>';
   }
+
+  // ===== Vista previa de la primera lista =====
+  var ROLES_LISTA = [['ign', 'Ignorar'], ['pat', 'Apellido paterno'], ['mat', 'Apellido materno'], ['ap', 'Apellidos'], ['nom', 'Nombre(s)'], ['completo', 'Nombre completo']];
+  function listaEstadoHTML(it, i) {
+    var h = it.avisos.map(function (a) { return '<div class="small' + (a.n === 'revisar' ? '' : ' muted') + '"' + (a.n === 'revisar' ? ' style="color:var(--warn)"' : '') + '>' + (a.n === 'revisar' ? '⚠️ ' : 'ℹ️ ') + esc(a.t) + '</div>'; }).join('');
+    if (it.dup) {
+      var d = it.dup, t = d.tipo === 'activo' ? 'Ya está en el grupo (#' + d.num + ' ' + d.ref + ').' : d.tipo === 'baja' ? 'Ya existe dado de baja (' + d.ref + '). Mejor reactívalo en Más → Alumnos.' : 'Está repetido en tu lista (renglón ' + d.linea + ').';
+      h += '<div class="small" style="color:var(--warn)">⚠️ ' + esc(t) + ' No se agrega.</div>' +
+        '<label class="row small" style="gap:8px"><input type="checkbox" data-imp="forzar" data-i="' + i + '"' + (it.forzar ? ' checked' : '') + '><span>Es otro alumno con el mismo nombre: agregar de todos modos</span></label>';
+    } else if (!it.sinNombre) {
+      if (it.revisar) h += '<label class="row small" style="gap:8px"><input type="checkbox" data-imp="conf" data-i="' + i + '"' + (it.conf ? ' checked' : '') + '><span><b>Ya lo revisé, está bien</b></span></label>';
+      h += '<label class="row small" style="gap:8px"><input type="checkbox" data-imp="agregar" data-i="' + i + '"' + (it.quitar ? '' : ' checked') + '><span>Agregar este alumno</span></label>';
+    }
+    return h;
+  }
+  function listaFilaHTML(it, i) {
+    var campos = it.simple
+      ? '<label class="field"><span>Nombre completo</span><input type="text" data-imp="texto" data-i="' + i + '" value="' + esc(it.texto) + '" autocapitalize="characters" spellcheck="false"></label>'
+      : '<label class="field"><span>Apellidos</span><input type="text" data-imp="ap" data-i="' + i + '" value="' + esc(it.ap) + '" autocapitalize="characters" spellcheck="false"></label>' +
+        '<label class="field"><span>Nombre(s)</span><input type="text" data-imp="nom" data-i="' + i + '" value="' + esc(it.nom) + '" autocapitalize="characters" spellcheck="false"></label>';
+    return '<div class="card stack" id="imp-fila-' + i + '" style="padding:10px"><div class="muted small">Renglón ' + it.linea + ': ' + esc(it.orig.length > 70 ? it.orig.slice(0, 70) + '…' : it.orig) + '</div>' + campos + '<div class="stack" id="imp-estado-' + i + '" style="gap:4px">' + listaEstadoHTML(it, i) + '</div></div>';
+  }
+  function listaResumenTexto() {
+    var r = Lista.resumen(S.imp.items), p = [plural(r.agregar, 'alumno se agrega', 'alumnos se agregan')];
+    if (r.porRevisar) p.push(r.porRevisar + ' por revisar');
+    if (r.duplicados) p.push(plural(r.duplicados, 'repetido sin agregar', 'repetidos sin agregar'));
+    if (r.fuera) p.push(r.fuera + ' fuera');
+    return p.join(' · ');
+  }
+  function listaPintarResumen() {
+    var im = S.imp, r = Lista.resumen(im.items), b = document.getElementById('imp-guardar'), t = document.getElementById('imp-resumen');
+    if (t) t.textContent = listaResumenTexto();
+    if (b) { b.disabled = !r.agregar || r.porRevisar > 0; b.textContent = r.porRevisar ? 'Revisa los ' + r.porRevisar + ' marcados' : 'Agregar ' + plural(r.agregar, 'alumno', 'alumnos'); }
+  }
+  function listaPintarEstado(i) {
+    var e = document.getElementById('imp-estado-' + i), h = listaEstadoHTML(S.imp.items[i], i);
+    if (e && e.innerHTML !== conIconos(h)) e.innerHTML = h;
+    listaPintarResumen();
+  }
+  function modalLista() {
+    var im = S.imp, est = im.est, card = document.getElementById('modal-card'), y = card.scrollTop;
+    var hayCompleto = est.roles.indexOf('completo') >= 0, otros = est.roles.some(function (r) { return r === 'pat' || r === 'mat' || r === 'ap' || r === 'nom'; });
+    var F = FORMATOS[est.formato], h = '<div class="row"><h2 class="grow">Revisa la lista</h2><button class="icon-btn" data-act="cerrar-modal" aria-label="Cerrar">✕</button></div>' +
+      '<p class="muted small">En este grupo los nombres se guardan con <b>' + F.corto + '</b>. No se agrega nada hasta que toques el botón de abajo.</p>';
+    if (est.columnas) {
+      var cuerpo = est.encabezado ? est.filas.slice(1) : est.filas;
+      h += '<div class="card stack" style="padding:10px"><b class="small">¿Qué trae cada columna?</b>' + est.roles.map(function (r, c) {
+        var ej = ''; for (var k = 0; k < cuerpo.length && !ej; k++) ej = cuerpo[k][c] || '';
+        return '<label class="field"><span>Columna ' + (c + 1) + (ej ? ' · ej. ' + esc(ej.slice(0, 30)) : '') + '</span><select data-imp="rol" data-i="' + c + '">' + ROLES_LISTA.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === r ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>';
+      }).join('') + '</div>';
+    }
+    if (hayCompleto) {
+      h += '<label class="field"><span>Los nombres completos vienen con…</span><select data-imp="orden"><option value="apellidos"' + (est.orden === 'apellidos' ? ' selected' : '') + '>Apellidos primero</option><option value="nombre"' + (est.orden === 'nombre' ? ' selected' : '') + '>Nombre primero</option></select></label>';
+      if (est.orden !== est.formato) h += '<div class="banner info small">Tu lista viene en otro orden que el del grupo, así que se invierte. Donde no se sabe con certeza dónde termina el apellido, el renglón queda marcado para que lo revises.</div>';
+      if (otros) h += '<div class="banner warn small">Elegiste «Nombre completo» junto con otras columnas de nombre: solo se usa «Nombre completo».</div>';
+    } else if (est.columnas && !otros) h += '<div class="banner warn small">Elige qué columnas son apellidos y nombres.</div>';
+    h += '<label class="row small" style="gap:8px;margin:8px 0"><input type="checkbox" data-imp="enc"' + (est.encabezado ? ' checked' : '') + '><span>La primera fila es encabezado (no se agrega)</span></label>';
+    if (!im.items.length) h += '<div class="banner warn small">No hay renglones con nombres. Revisa las columnas.</div>';
+    h += '<div class="stack"><b id="imp-resumen" class="small" aria-live="polite">' + listaResumenTexto() + '</b>' +
+      '<button class="btn" data-act="lista-confirmar-todos">Marcar todos los renglones como revisados</button>' +
+      im.items.map(listaFilaHTML).join('') + '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn grow" data-act="cerrar-modal">Cancelar</button><button class="btn primary grow" id="imp-guardar" data-act="lista-guardar">Agregar</button></div>';
+    openModal(h); listaPintarResumen(); card.scrollTop = y;
+  }
+  function listaRehacer() {
+    var im = S.imp; im.items = Lista.construir(im.est); Lista.marcarDuplicados(im.items, S.data.alumnos, im.est.formato);
+  }
+  document.getElementById('modal-card').addEventListener('change', function (e) {
+    var t = e.target, k = t.dataset.imp, im = S.imp;
+    if (!k || !im) return;
+    var i = Number(t.dataset.i), it = im.items[i];
+    if (k === 'rol') { im.est.roles[i] = t.value; listaRehacer(); modalLista(); }
+    else if (k === 'orden') { im.est.orden = t.value; listaRehacer(); modalLista(); }
+    else if (k === 'enc') { im.est.encabezado = t.checked; listaRehacer(); modalLista(); }
+    else if (k === 'conf') { it.conf = t.checked; listaPintarEstado(i); }
+    else if (k === 'forzar') { it.forzar = t.checked; listaPintarEstado(i); }
+    else if (k === 'agregar') { it.quitar = !t.checked; listaPintarResumen(); }
+    else if (k === 'texto' || k === 'ap' || k === 'nom') {
+      var r = Lista.limpiar(t.value.replace(/,/g, ' '));
+      if (r.quitados.length) { toast('Los nombres solo pueden llevar letras', true); }
+      t.value = r.txt; it[k] = r.txt; it.sinNombre = !/[A-Za-zÀ-ÖØ-öø-ÿ]/.test(it.simple ? it.texto : it.ap + it.nom);
+      if (it.revisar) it.conf = true; // corregirlo a mano cuenta como revisado
+      if (!it.sinNombre && it.quitar && !it.dup) it.quitar = false;
+      Lista.marcarDuplicados(im.items, S.data.alumnos, im.est.formato);
+      im.items.forEach(function (x, j) { listaPintarEstado(j); });
+    }
+  });
 
   function viewPeriodos() {
     var w = S.data.grupo.pesos;
@@ -3576,14 +3663,25 @@
 
     // Alumnos
     'alumno-editar': function (el) { modalAlumno(S.data.alumnos.filter(function (a) { return a.id === el.dataset.id; })[0]); },
-    'alumnos-agregar': async function (el) {
-      var lines = document.getElementById('nuevos-alumnos').value.split(/\n+/).map(limpiarNombre).filter(function (s) { return /[A-ZÀ-Þ]/.test(s); });
-      if (!lines.length) return toast('Escribe al menos un nombre', true);
-      var F = FORMATOS[S.data.grupo.formatoNombre];
-      if (F && !(await Dlg.confirmar({ titulo: '¿Están escritos así?', texto: 'En este grupo los nombres van con ' + F.corto + '. Ejemplo: ' + F.ej + '\n\nVas a agregar ' + plural(lines.length, 'alumno', 'alumnos') + ':\n' + lines.slice(0, 10).join('\n') + (lines.length > 10 ? '\n…y ' + (lines.length - 10) + ' más' : ''), no: 'Corregir', si: 'Agregar' }))) return;
-      var alumnos = lines.map(function (n) { return { nombre: n }; });
+    'lista-revisar': function () {
+      var txt = document.getElementById('lista-cruda').value;
+      if (!/\S/.test(txt)) return toast('Pega o escribe al menos un nombre', true);
+      S.imp = { est: Lista.preparar(txt, S.data.grupo.formatoNombre), items: [] };
+      listaRehacer();
+      if (!S.imp.items.length) { S.imp = null; return toast('No encontré nombres en ese texto', true); }
+      modalLista();
+    },
+    'lista-confirmar-todos': function () {
+      S.imp.items.forEach(function (it) { if (it.revisar && !it.dup && !it.sinNombre) it.conf = true; });
+      modalLista();
+    },
+    'lista-guardar': function (el) {
+      var im = S.imp; if (!im) return;
+      var nombres = im.items.filter(Lista.seAgrega).map(function (it) { return Lista.nombreFinal(it, im.est.formato); }).filter(function (n) { return /[A-ZÀ-Þ]/.test(n); });
+      if (!nombres.length) return toast('No hay alumnos para agregar', true);
       var cg = guiaContexto(null);
-      busy(el, api('saveStudents', { grupoId: S.grupoId, alumnos: alumnos }), lines.length + ' alumno(s) agregado(s)').then(function () { S.asis = null; return refresh(); }).then(function (ok) { if (ok) guiaDespuesDeGuardar(cg); }, function () {});
+      busy(el, api('saveStudents', { grupoId: S.grupoId, alumnos: nombres.map(function (n) { return { nombre: n }; }) }), nombres.length + ' alumno(s) agregado(s)')
+        .then(function () { S.imp = null; closeModal(); S.asis = null; return refresh(); }).then(function (ok) { if (ok) guiaDespuesDeGuardar(cg); }, function () {});
     },
 
     // Periodos
