@@ -217,12 +217,13 @@
     var dias = p ? diasDeClase(d, ix, p) : [];
     var asis = { F: [], R: [], J: [] };
     dias.forEach(function (fch) { var e = (ix.asis[fch] || {})[alumnoId]; if (asis[e]) asis[e].push(fch); });
-    var pendientes = [];
+    var pendientes = [], calificados = [];
     if (p) campos(d).forEach(function (c) {
       d.actividades.filter(function (a) { return a.campo === c.id && inRange(a.fecha, p); })
         .sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; })
         .forEach(function (a) {
           var v = (ix.entregas[a.id] || {})[alumnoId];
+          if (a.modalidad === 'numero') { if (v != null) calificados.push({ materia: c.nombre, titulo: a.titulo, fecha: a.fecha, nota: Math.round(Number(v) * 10) }); return; }
           if (v == null || Number(v) < 1) pendientes.push({ materia: c.nombre, titulo: a.titulo, fecha: a.fecha, valor: v == null ? 0 : Number(v) });
         });
     });
@@ -232,7 +233,7 @@
       var ac = ex ? (ix.resultados[ex.id] || {})[alumnoId] : null;
       diag[c.id] = ex ? { aciertos: ac == null ? null : ac, reactivos: ex.reactivos, cal: ac == null ? null : ac / ex.reactivos * 10 } : null;
     });
-    return { porPeriodo: porPeriodo, actual: actual, faltas: asis.F, retardos: asis.R, justificadas: asis.J, pendientes: pendientes, diagnostico: diag };
+    return { porPeriodo: porPeriodo, actual: actual, faltas: asis.F, retardos: asis.R, justificadas: asis.J, pendientes: pendientes, calificados: calificados, diagnostico: diag };
   }
 
   /**

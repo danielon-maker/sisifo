@@ -567,7 +567,8 @@
     },
     saveActivity: function (d, p) {
       var a = p.actividad;
-      d.actividades = d.actividades.filter(function (x) { return x.id !== a.id; }).concat([{ id: a.id, campo: a.campo, fecha: a.fecha, titulo: a.titulo }]);
+      var previa = d.actividades.filter(function (x) { return x.id === a.id; })[0];
+      d.actividades = d.actividades.filter(function (x) { return x.id !== a.id; }).concat([{ id: a.id, campo: a.campo, fecha: a.fecha, titulo: a.titulo, modalidad: a.modalidad || (previa && previa.modalidad) || 'entrega' }]);
       if (p.registros) d.entregas = d.entregas.filter(function (r) { return r[0] !== a.id; }).concat(p.registros.map(function (r) { return [a.id, r.alumnoId, r.valor]; }));
     },
     deleteActivity: function (d, p) {
@@ -1894,7 +1895,9 @@
     html += '<div class="list">' + acts.map(function (a) {
       var e = ix.entregas[a.id] || {};
       var hechos = alumnosActivos().reduce(function (s, al) { return s + (Number(e[al.id]) || 0); }, 0);
-      return '<div class="item clickable" data-act="trab-abrir" data-id="' + a.id + '"><div class="name"><b>' + esc(a.titulo) + '</b><small>' + (todas ? esc(campoNombre(a.campo)) + ' · ' : '') + esc(fmtDate(a.fecha)) + '</small></div><span class="badge">' + fmt1(hechos).replace('.0', '') + '/' + n + '</span><span>›</span></div>';
+      var conN = alumnosActivos().filter(function (al) { return e[al.id] != null; }).length;
+      var insignia = a.modalidad === 'numero' ? conN + '/' + n + ' con nota' : fmt1(hechos).replace('.0', '') + '/' + n;
+      return '<div class="item clickable" data-act="trab-abrir" data-id="' + a.id + '"><div class="name"><b>' + esc(a.titulo) + '</b><small>' + (todas ? esc(campoNombre(a.campo)) + ' · ' : '') + esc(fmtDate(a.fecha)) + (a.modalidad === 'numero' ? ' · con número' : '') + '</small></div><span class="badge">' + insignia + '</span><span>›</span></div>';
     }).join('') + '</div>';
     return html;
   }
@@ -1903,18 +1906,22 @@
     var ix = Calc.indexar(S.data);
     var e = a && a.id ? (ix.entregas[a.id] || {}) : {};
     var valores = {};
-    alumnosActivos().forEach(function (al) { valores[al.id] = a && a.id && e[al.id] != null ? Number(e[al.id]) : 1; });
+    var modalidad = a && a.modalidad === 'numero' ? 'numero' : 'entrega';
+    alumnosActivos().forEach(function (al) {
+      if (modalidad === 'numero') valores[al.id] = a && a.id && e[al.id] != null ? String(Math.round(Number(e[al.id]) * 10)) : '';
+      else valores[al.id] = a && a.id && e[al.id] != null ? Number(e[al.id]) : 1;
+    });
     var per = periodo(), fDef = today();
     if (per && (fDef < per.inicio || fDef > per.fin)) fDef = per.fin < today() ? per.fin : per.inicio;
     if (!(a && a.id)) { var hab = ultimoHabil(fDef > today() ? today() : fDef, ix); if (!per || (hab >= per.inicio && hab <= per.fin)) fDef = hab; }   // mismas reglas que Lista: sin sábado, domingo ni día sin clase
-    S.trab.editing = { id: a && a.id, titulo: a ? a.titulo : '', fecha: a ? a.fecha : fDef, fechaOriginal: a ? a.fecha : null, campo: a ? a.campo : (S.trab.campo === 'TODAS' ? '' : S.trab.campo), valores: valores };
+    S.trab.editing = { id: a && a.id, titulo: a ? a.titulo : '', fecha: a ? a.fecha : fDef, fechaOriginal: a ? a.fecha : null, campo: a ? a.campo : (S.trab.campo === 'TODAS' ? '' : S.trab.campo), modalidad: modalidad, valores: valores };
     S.dirty = !(a && a.id);
   }
 
   function viewActividad() {
     var E = S.trab.editing;
-    var hechos = 0;
-    Object.keys(E.valores).forEach(function (k) { hechos += E.valores[k]; });
+    var hechos = 0, num = E.modalidad === 'numero', conNota = 0;
+    Object.keys(E.valores).forEach(function (k) { if (num) { if (E.valores[k] !== '') conNota++; } else hechos += E.valores[k]; });
     var ro = !!E.fechaOriginal && !fechaEditable(E.fechaOriginal);
     var per = periodo(), fMin = per ? per.inicio : '', fMax = per ? per.fin : '', s = SUP();
     if (!fMax || fMax > today()) fMax = today();   // no se registran trabajos de días que todavía no llegan
@@ -1922,11 +1929,17 @@
     var head = '<div class="row" style="margin-bottom:8px"><button class="btn ghost" data-act="trab-volver">‹ Volver</button></div>';
     var opciones = (E.campo ? '' : '<option value="" selected disabled>Elige la materia</option>') + CAMPOS().map(function (c) { return '<option value="' + c.id + '"' + (c.id === E.campo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('');
     var html = '<div class="card stack"><label class="field"><span>Materia</span><select data-input="trab-campo">' + opciones + '</select></label><label class="field"><span>Nombre de la actividad</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
-      '<div class="field"><span>Fecha</span><div class="row nowrap">' + campoFecha(E.fecha, 'data-input="trab-fecha"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '')) + '</div></div></div>' +
-      '<div class="trab-resumen"><div class="row nowrap"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span>' + ayuda('Todos inician como “Entregó”. Toca el estado de cada alumno para cambiarlo: Entregó → No → Medio.', 'Entregas') + '</div>' +
-      '<div class="row trab-botones"><button class="btn grow" data-act="trab-todos">Todos entregaron</button><button class="btn grow" data-act="trab-nadie">Nadie entregó</button></div></div>' +
-      '<div class="list">' + alumnosVisibles().map(function (a) {
+      '<div class="field"><span>Fecha</span><div class="row nowrap">' + campoFecha(E.fecha, 'data-input="trab-fecha"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '')) + '</div></div>' +
+      '<div class="field"><span>Cómo se califica</span>' + (E.id
+        ? '<b>' + (num ? 'Con número (1 a 10)' : 'Entregó / No / Medio') + '</b>'
+        : '<div class="row"><button class="btn' + (num ? '' : ' primary') + '" data-act="trab-modo" data-v="entrega">Entregó / No / Medio</button><button class="btn' + (num ? ' primary' : '') + '" data-act="trab-modo" data-v="numero">Con número</button></div>') + '</div></div>' +
+      (num
+        ? '<div class="trab-resumen"><div class="row nowrap"><span class="grow"><b>' + conNota + '</b> de ' + alumnosActivos().length + ' con calificación</span>' + ayuda('Escribe un número entero del 1 al 10 para cada alumno. Déjalo vacío si todavía no lo capturas.', 'Calificar con número') + '</div></div>'
+        : '<div class="trab-resumen"><div class="row nowrap"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span>' + ayuda('Todos inician como “Entregó”. Toca el estado de cada alumno para cambiarlo: Entregó → No → Medio.', 'Entregas') + '</div>' +
+          '<div class="row trab-botones"><button class="btn grow" data-act="trab-todos">Todos entregaron</button><button class="btn grow" data-act="trab-nadie">Nadie entregó</button></div></div>') +
+      '<div class="list">' + alumnosVisibles().map(function (a, i) {
         var v = E.valores[a.id];
+        if (num) return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" class="nota-num" data-input="trab-num" data-id="' + a.id + '" data-i="' + i + '" value="' + esc(v) + '" placeholder="—" aria-label="Calificación de ' + esc(nombreVis(a)) + '" enterkeyhint="next"></div>';
         return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><button class="state ' + ENTREGA[v].cls + '" data-act="trab-toggle" data-id="' + a.id + '">' + ENTREGA[v].label + '</button></div>';
       }).join('') + '</div>';
     if (E.id && puede('eliminar')) html += '<div style="margin-top:14px"><button class="btn danger block" data-act="trab-eliminar">Eliminar actividad</button></div>';
@@ -2520,6 +2533,8 @@
     if (fechas) html += '<div class="card stack">' + fechas + '<div class="muted small">Solo incluye los días capturados en la app.</div></div>';
 
     // Trabajos pendientes
+    if (Z.calificados.length) html += '<h3>Trabajos con calificación</h3><div class="table-wrap"><table><thead><tr><th class="left">Materia</th><th class="left">Actividad</th><th>Fecha</th><th>Nota</th></tr></thead><tbody>' +
+      Z.calificados.map(function (t) { return '<tr><td class="left">' + esc(t.materia) + '</td><td class="left">' + esc(t.titulo) + '</td><td>' + esc(fmtDate(t.fecha)) + '</td><td><b>' + t.nota + '</b></td></tr>'; }).join('') + '</tbody></table></div>';
     html += '<h3>Trabajos no entregados</h3>';
     html += Z.pendientes.length ? '<div class="table-wrap"><table><thead><tr><th class="left">Materia</th><th class="left">Actividad</th><th>Fecha</th><th></th></tr></thead><tbody>' +
       Z.pendientes.map(function (t) { return '<tr><td class="left">' + esc(t.materia) + '</td><td class="left">' + esc(t.titulo) + '</td><td>' + esc(fmtDate(t.fecha)) + '</td><td>' + (t.valor === 0.5 ? '<span class="g g-medio">½</span>' : '<span class="g g-bajo">No</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>'
@@ -3505,8 +3520,10 @@
       });
 
       // Una hoja por campo formativo
+      var ixX = Calc.indexar(S.data);
       CAMPOS().forEach(function (c) {
         var pc = R.porCampo[c.id];
+        var actsNum = S.data.actividades.filter(function (a) { return a.modalidad === 'numero' && a.campo === c.id && a.fecha >= p.inicio && a.fecha <= p.fin; }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; });
         var cols = colsAlumno.concat([
           { t: 'REACTIVOS', w: 10, tipo: 'entero' }, { t: 'ACIERTOS', w: 10, tipo: 'entero' }, { t: 'CALIF. EXAMEN', w: 11, tipo: 'cal' }, { t: 'EXAMEN\n' + pctEf(g.pesos.examen, c.id), w: 11, tipo: 'num' },
           { t: 'TRABAJOS\n(de ' + pc.posibles + ')', w: 11, tipo: 'entero' }, { t: 'TRABAJOS\n' + pctEf(g.pesos.trabajos, c.id), w: 11, tipo: 'num' },
@@ -3514,12 +3531,12 @@
           { t: 'DISCIPLINA\n(de ' + g.disciplinaMax + ')', w: 11, tipo: 'entero' }, { t: 'DISCIPLINA\n' + pctEf(g.pesos.disciplina, c.id), w: 11, tipo: 'num' }
         ]).concat([].concat.apply([], conceptosDe(c.id).map(function (k) {
           return [{ t: k.nombre.toUpperCase() + '\n(de ' + k.max + ')', w: 12, tipo: 'num' }, { t: k.nombre.toUpperCase() + '\n' + pctEf(k.peso, c.id), w: 12, tipo: 'num' }];
-        }))).concat([{ t: 'CALIFICACIÓN', w: 13, tipo: 'cal', fuerte: true }]);
+        }))).concat(actsNum.map(function (a) { return { t: a.titulo.toUpperCase() + '\n' + fmtDate(a.fecha) + ' (1-10)', w: 14, tipo: 'entero' }; })).concat([{ t: 'CALIFICACIÓN', w: 13, tipo: 'cal', fuerte: true }]);
         var filas = R.alumnos.map(function (f) {
           var x = f.campos[c.id];
           return [f.alumno.num, f.alumno.nombre, x.examen.reactivos == null ? '' : x.examen.reactivos, x.examen.aciertos == null ? '' : x.examen.aciertos,
-            x.examen.cal == null ? 'Faltó' : r2(x.examen.cal), r2(x.examen.pts), x.trabajos.hechos, r2(x.trabajos.pts), f.asis.asistio, r2(x.asistencia.pts),
-            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat([r2(x.cal)]);
+            x.examen.cal == null ? 'Faltó' : r2(x.examen.cal), r2(x.examen.pts), r2(x.trabajos.hechos), r2(x.trabajos.pts), f.asis.asistio, r2(x.asistencia.pts),
+            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat(actsNum.map(function (a) { var v = (ixX.entregas[a.id] || {})[f.alumno.id]; return v == null ? '' : Math.round(Number(v) * 10); })).concat([r2(x.cal)]);
         });
         xlHoja(wb, nombreHoja(c.nombre), { titulo: c.largo + ' · ' + p.nombre, subtitulo: subtitulo, cols: cols, filas: filas });
       });
@@ -3716,6 +3733,12 @@
     'trab-nueva': function () { abrirActividad(null); render(); window.scrollTo(0, 0); },
     'trab-abrir': function (el) { abrirActividad(S.data.actividades.filter(function (a) { return a.id === el.dataset.id; })[0]); render(); window.scrollTo(0, 0); },
     'trab-volver': function () { if (!confirmLeave()) return; S.trab.editing = null; Hist.volver = true; render(); },
+    'trab-modo': function (el) {
+      var E = S.trab.editing; if (E.id || E.modalidad === el.dataset.v) return;
+      E.modalidad = el.dataset.v;
+      Object.keys(E.valores).forEach(function (k) { E.valores[k] = E.modalidad === 'numero' ? '' : 1; });
+      S.dirty = true; render();
+    },
     'trab-toggle': function (el) { var E = S.trab.editing; E.valores[el.dataset.id] = CICLO_ENT[E.valores[el.dataset.id]]; S.dirty = true; render(); },
     'trab-nadie': function () { var E = S.trab.editing; if (E.fechaOriginal && !fechaEditable(E.fechaOriginal)) return; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 0; }); S.dirty = true; render(); },
     'trab-todos': function () { var E = S.trab.editing; if (E.fechaOriginal && !fechaEditable(E.fechaOriginal)) return; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 1; }); S.dirty = true; render(); },
@@ -3732,9 +3755,14 @@
         if (ixF.sinClase[E.fecha]) return toast('Ese día no hay clases (' + ixF.sinClase[E.fecha] + ')', true);
       }
       if (!fechaEditable(E.fecha)) return toast('Como suplente solo puedes registrar del ' + fmtDate(SUP().desde) + ' al ' + fmtDate(SUP().hasta), true);
-      var regs = Object.keys(E.valores).map(function (k) { return { alumnoId: k, valor: E.valores[k] }; });
+      var regs;
+      if (E.modalidad === 'numero') {
+        var malo = Object.keys(E.valores).some(function (k) { var v = E.valores[k]; return v !== '' && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 10); });
+        if (malo) return toast('Calificación inválida: usa números enteros del 1 al 10', true);
+        regs = Object.keys(E.valores).filter(function (k) { return E.valores[k] !== ''; }).map(function (k) { return { alumnoId: k, valor: Number(E.valores[k]) / 10 }; });
+      } else regs = Object.keys(E.valores).map(function (k) { return { alumnoId: k, valor: E.valores[k] }; });
       var idAct = E.id || uuid();
-      guardarCaptura(el, 'saveActivity', { grupoId: S.grupoId, actividad: { id: idAct, campo: E.campo, fecha: E.fecha, titulo: E.titulo.trim() }, registros: regs }, 'act|' + idAct, 'Trabajo: ' + E.titulo.trim() + ' (' + campoNombre(E.campo) + ')', 'Actividad guardada')
+      guardarCaptura(el, 'saveActivity', { grupoId: S.grupoId, actividad: { id: idAct, campo: E.campo, fecha: E.fecha, titulo: E.titulo.trim(), modalidad: E.modalidad }, registros: regs }, 'act|' + idAct, 'Trabajo: ' + E.titulo.trim() + ' (' + campoNombre(E.campo) + ')', 'Actividad guardada')
         .then(function () { S.dirty = false; S.trab.editing = null; Hist.volver = true; render(); });
     },
     'trab-eliminar': async function (el) {
@@ -4217,6 +4245,13 @@
     S.dirty = true;
     if (k === 'trab-titulo') S.trab.editing.titulo = t.value;
     else if (k === 'trab-fecha') { S.trab.editing.fecha = t.value; t.previousElementSibling.textContent = textoFecha(t.value); }
+    else if (k === 'trab-num') {
+      var dig = t.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 2);
+      if (dig !== t.value) t.value = dig;
+      S.trab.editing.valores[t.dataset.id] = dig;
+      var rs = document.querySelector('.trab-resumen b');
+      if (rs) rs.textContent = Object.keys(S.trab.editing.valores).filter(function (q) { return S.trab.editing.valores[q] !== ''; }).length;
+    }
     else if (k === 'trab-campo') S.trab.editing.campo = t.value;
     else if (k === 'ex-reactivos') S.ex.reactivos = t.value;
     else if (k === 'ex-aciertos') {
@@ -4235,9 +4270,9 @@
 
   // Enter en aciertos pasa al siguiente alumno
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter' || !e.target.dataset || e.target.dataset.input !== 'ex-aciertos') return;
+    if (e.key !== 'Enter' || !e.target.dataset || (e.target.dataset.input !== 'ex-aciertos' && e.target.dataset.input !== 'trab-num')) return;
     e.preventDefault();
-    var next = document.querySelector('[data-input="ex-aciertos"][data-i="' + (Number(e.target.dataset.i) + 1) + '"]');
+    var next = document.querySelector('[data-input="' + e.target.dataset.input + '"][data-i="' + (Number(e.target.dataset.i) + 1) + '"]');
     if (next) next.focus(); else e.target.blur();
   });
 
