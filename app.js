@@ -327,9 +327,11 @@
     });
   }
 
+  var TIEMPO_API = 20000;   // ms: si el servidor no responde, se trata como falta de conexión (la captura queda en la cola)
   function errorRed() { var e = new Error('Sin conexión con el servidor'); e.red = true; return e; }
   /** Llama a la API. Los errores traen .red (sin conexión), .auth (hay que volver a entrar) o .choque. */
   function apiCruda(action, payload, extra, ms) {
+    if (ms === undefined) ms = TIEMPO_API;   // sin límite explícito: nunca esperar para siempre
     if (!CFG.API_URL || CFG.API_URL.indexOf('http') !== 0) return Promise.reject(new Error('Falta configurar API_URL en config.js'));
     if (navigator.onLine === false) return Promise.reject(errorRed());
     return tokenActual().then(function (token) {
@@ -1325,6 +1327,8 @@
 
   // ===================== Inicio (panel del grupo) =====================
   function esHabil(f, ix) { var d = new Date(f + 'T12:00:00').getDay(); return d !== 0 && d !== 6 && !ix.sinClase[f]; }
+  /** Último día hábil (sin fin de semana ni día sin clase) que no pasa de la fecha dada; si no hay ninguno cerca, la misma fecha. */
+  function ultimoHabil(f, ix) { for (var i = 0, g = f; i < 60; i++, g = addDays(g, -1)) if (esHabil(g, ix)) return g; return f; }
   /** Días hábiles (sin fines de semana ni días sin clase) entre dos fechas, inclusive. */
   function diasHabiles(desde, hasta, ix) {
     var out = [];
@@ -1899,6 +1903,7 @@
     alumnosActivos().forEach(function (al) { valores[al.id] = a && a.id && e[al.id] != null ? Number(e[al.id]) : 1; });
     var per = periodo(), fDef = today();
     if (per && (fDef < per.inicio || fDef > per.fin)) fDef = per.fin < today() ? per.fin : per.inicio;
+    if (!(a && a.id)) { var hab = ultimoHabil(fDef > today() ? today() : fDef, ix); if (!per || (hab >= per.inicio && hab <= per.fin)) fDef = hab; }   // mismas reglas que Lista: sin sábado, domingo ni día sin clase
     S.trab.editing = { id: a && a.id, titulo: a ? a.titulo : '', fecha: a ? a.fecha : fDef, fechaOriginal: a ? a.fecha : null, campo: a ? a.campo : (S.trab.campo === 'TODAS' ? '' : S.trab.campo), valores: valores };
     S.dirty = !(a && a.id);
   }
@@ -1909,6 +1914,7 @@
     Object.keys(E.valores).forEach(function (k) { hechos += E.valores[k]; });
     var ro = !!E.fechaOriginal && !fechaEditable(E.fechaOriginal);
     var per = periodo(), fMin = per ? per.inicio : '', fMax = per ? per.fin : '', s = SUP();
+    if (!fMax || fMax > today()) fMax = today();   // no se registran trabajos de días que todavía no llegan
     if (s && !s.permisos.fueraPeriodo) { if (s.desde > fMin) fMin = s.desde; if (s.hasta < fMax || !fMax) fMax = s.hasta; }
     var head = '<div class="row" style="margin-bottom:8px"><button class="btn ghost" data-act="trab-volver">‹ Volver</button></div>';
     var opciones = (E.campo ? '' : '<option value="" selected disabled>Elige la materia</option>') + CAMPOS().map(function (c) { return '<option value="' + c.id + '"' + (c.id === E.campo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('');
@@ -3716,6 +3722,12 @@
       if (!E.titulo.trim()) return toast('Escribe el nombre de la actividad', true);
       var per = periodo();
       if (per && (E.fecha < per.inicio || E.fecha > per.fin)) return toast('La fecha debe estar dentro de ' + per.nombre + ' (' + fmtDate(per.inicio) + ' – ' + fmtDate(per.fin) + ')', true);
+      if (E.fecha !== E.fechaOriginal) {   // mismas reglas de fecha que Lista (una fecha ya guardada no se bloquea si no se cambia)
+        var ixF = Calc.indexar(S.data), dowF = new Date(E.fecha + 'T12:00:00').getDay();
+        if (E.fecha > today()) return toast('Ese día todavía no llega; no se puede registrar por adelantado', true);
+        if (dowF === 0 || dowF === 6) return toast('Es fin de semana, no hay clases', true);
+        if (ixF.sinClase[E.fecha]) return toast('Ese día no hay clases (' + ixF.sinClase[E.fecha] + ')', true);
+      }
       if (!fechaEditable(E.fecha)) return toast('Como suplente solo puedes registrar del ' + fmtDate(SUP().desde) + ' al ' + fmtDate(SUP().hasta), true);
       var regs = Object.keys(E.valores).map(function (k) { return { alumnoId: k, valor: E.valores[k] }; });
       var idAct = E.id || uuid();

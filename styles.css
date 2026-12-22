@@ -129,11 +129,11 @@ main { padding: var(--sp-4) var(--sp-4) calc(var(--nav-h) + 90px + var(--safe-ar
 .btn.accent, .sticky-actions .btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn.accent:hover, .sticky-actions .btn.primary:hover { background: var(--accent-hover); }
 .btn.danger { background: var(--bad-bg); color: var(--bad); }
-.btn.ghost { background: transparent; color: var(--brand-ink); padding: 8px 10px; min-height: 40px; }
+.btn.ghost { background: transparent; color: var(--brand-ink); padding: 8px 10px; min-height: 44px; }
 .btn.ghost:hover { background: var(--brand-2); }
 .btn.block { width: 100%; }
 .btn:disabled { opacity: .5; cursor: default; }
-.icon-btn { border: 0; width: 40px; height: 40px; border-radius: 10px; background: var(--brand-2); color: var(--brand-ink); font-size: 1.1rem; cursor: pointer; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn { border: 0; width: 44px; height: 44px; border-radius: 10px; background: var(--brand-2); color: var(--brand-ink); font-size: 1.1rem; cursor: pointer; flex: none; display: inline-flex; align-items: center; justify-content: center; }
 label.field { display: block; }
 label.field > span, div.field > span { display: block; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); margin-bottom: 5px; }
 input[type=text], input[type=password], input[type=email], input[type=tel], input[type=search], input[type=date], input[type=number], select, textarea {
@@ -159,7 +159,7 @@ textarea { min-height: 120px; }
 .item input[type=number] { width: 76px; text-align: center; padding: 8px; }
 
 /* Estados de asistencia y entrega: color + letra (no depende solo del color) */
-.state { border: 1px solid transparent; min-width: 76px; height: 40px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; flex: none; }
+.state { border: 1px solid transparent; min-width: 76px; height: 44px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; flex: none; }
 .st-P, .st-1 { background: var(--ok-bg); color: var(--ok); }
 .st-F, .st-0 { background: var(--bad-bg); color: var(--bad); }
 .st-R, .st-05 { background: var(--warn-bg); color: var(--warn); }
