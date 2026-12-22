@@ -2120,7 +2120,7 @@
       '<button class="chip' + (tab === 'RIESGO' ? ' active' : '') + '" data-act="cal-tab" data-v="RIESGO">⚠️ En riesgo (' + enRiesgo.length + ')</button>' +
       '<button class="chip' + (tab === 'GRAF' ? ' active' : '') + '" data-act="cal-tab" data-v="GRAF">📊 Gráficas</button></div>' +
       '<div class="chips" style="margin-bottom:10px">' + CAMPOS().map(function (c) { return '<button class="chip' + (tab === c.id ? ' active' : '') + '" data-act="cal-tab" data-v="' + c.id + '">' + c.nombre + '</button>'; }).join('') + '</div>';
-    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="grow"><b>Resumen</b> ' + ayuda('Toca a un alumno para ver su resumen completo.', 'Resumen') + '</span>' +
+    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="grow">' + (tab === 'GRAF' ? '' : '<b>Resumen</b> ' + ayuda('Toca a un alumno para ver su resumen completo.', 'Resumen')) + '</span>' +
       '<button class="icon-btn info-btn' + (S.cal.info ? ' active' : '') + '" data-act="cal-info" title="Cómo se calcula" aria-label="Cómo se calcula">ⓘ</button></div>';
     if (S.cal.info) {
       html += '<div class="card small" style="padding:10px 12px"><b>' + esc(p.nombre) + '</b> · ' + R.posiblesAsis + ' días de clase<br>' +
