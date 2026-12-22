@@ -290,7 +290,7 @@ tr.clickable { cursor: pointer; }
 .card.cred div { display: flex; flex-direction: column; gap: 2px; }
 .card.cred b { font-family: ui-monospace, Menlo, monospace; font-size: 18px; letter-spacing: .5px; word-break: break-all; }
 .solo-lectura .sticky-actions, .solo-lectura [data-act="pegar-abrir"], .solo-lectura .btn.danger,
-.solo-lectura [data-act$="-todos"], .solo-lectura [data-act="asis-sinclase"], .solo-lectura [data-act="asis-quitar-sinclase"], .solo-lectura .hint-editar { display: none !important; }
+.solo-lectura [data-act$="-todos"], .solo-lectura [data-act="trab-nadie"], .solo-lectura [data-act="asis-sinclase"], .solo-lectura [data-act="asis-quitar-sinclase"], .solo-lectura .hint-editar { display: none !important; }
 .solo-lectura button.state:disabled { opacity: 1; cursor: default; }
 
 /* CAPTCHA (Cloudflare Turnstile): solo ocupa espacio si le pide algo a la persona */

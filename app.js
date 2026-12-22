@@ -3708,8 +3708,8 @@
     'trab-abrir': function (el) { abrirActividad(S.data.actividades.filter(function (a) { return a.id === el.dataset.id; })[0]); render(); window.scrollTo(0, 0); },
     'trab-volver': function () { if (!confirmLeave()) return; S.trab.editing = null; Hist.volver = true; render(); },
     'trab-toggle': function (el) { var E = S.trab.editing; E.valores[el.dataset.id] = CICLO_ENT[E.valores[el.dataset.id]]; S.dirty = true; render(); },
-    'trab-nadie': function () { var E = S.trab.editing; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 0; }); S.dirty = true; render(); },
-    'trab-todos': function () { var E = S.trab.editing; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 1; }); S.dirty = true; render(); },
+    'trab-nadie': function () { var E = S.trab.editing; if (E.fechaOriginal && !fechaEditable(E.fechaOriginal)) return; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 0; }); S.dirty = true; render(); },
+    'trab-todos': function () { var E = S.trab.editing; if (E.fechaOriginal && !fechaEditable(E.fechaOriginal)) return; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 1; }); S.dirty = true; render(); },
     'trab-guardar': function (el) {
       var E = S.trab.editing;
       if (!E.campo) return toast('Elige la materia de la actividad', true);
