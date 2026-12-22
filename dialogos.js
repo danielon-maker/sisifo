@@ -2,6 +2,7 @@
  * Reemplazan confirm()/prompt() y el calendario del sistema (en Android se ven grises, con botones en inglés).
  *
  *   Dlg.confirmar({ titulo, texto, si, no, peligro })          → Promise<boolean>
+ *   Dlg.aviso({ titulo, texto, si })                              → explicación con un solo botón
  *   Dlg.escribir({ titulo, texto, palabra, si, peligro })       → Promise<boolean>  (hay que escribir la palabra)
  *   Dlg.pedir({ titulo, texto, etiqueta, placeholder, si })     → Promise<string|null>
  *   Dlg.elegir({ titulo, texto, opciones: [{v, texto, peligro, actual, desactivado, nota}] }) → Promise<v|null>
@@ -136,6 +137,11 @@
     return abrir(html, function (dlg) { alClic(dlg, function () { terminar(true); }); });
   }
 
+  function aviso(o) {
+    return abrir(cabeza(o) + botones(null, o.si || 'Entendido', false), function (dlg) {
+      alClic(dlg, function () { terminar(true); });
+    });
+  }
   function copiar(o) {
     var html = cabeza(o) + '<textarea class="dlg-copiar" readonly rows="6">' + esc(o.contenido) + '</textarea>' + botones(null, 'Listo', false);
     return abrir(html, function (dlg) {
@@ -213,7 +219,7 @@
   // fecha() devuelve '' si se tocó Borrar, null si se canceló
 
   global.Dlg = {
-    confirmar: confirmar, escribir: escribir, pedir: pedir, elegir: elegir, lista: lista, copiar: copiar, fecha: fecha,
+    aviso: aviso, confirmar: confirmar, escribir: escribir, pedir: pedir, elegir: elegir, lista: lista, copiar: copiar, fecha: fecha,
     abierto: function () { return !!resolver; }, sinHistorial: function () { return !!(capa && capa.dataset.sinHistorial); }, cerrar: function () { terminar(null); }
   };
 })(typeof window !== 'undefined' ? window : this);

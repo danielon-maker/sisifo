@@ -236,6 +236,10 @@
   function campoFecha(valor, attrs) {
     return '<button type="button" class="btn grow" data-act="fecha-abrir">' + esc(textoFecha(valor)) + '</button><input type="hidden" value="' + valor + '" ' + attrs + '>';
   }
+  // Botón «?»: la explicación que no hace falta ver siempre. Los avisos que evitan errores se quedan visibles.
+  function ayuda(texto, titulo) {
+    return '<button type="button" class="ayuda-btn" data-act="ayuda" data-t="' + esc(titulo || 'Ayuda') + '" data-x="' + esc(texto) + '" aria-label="Ayuda: ' + esc(titulo || '') + '">?</button>';
+  }
   function fmt1(n) { return n == null || isNaN(n) ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
   function nivel(c) { if (c == null) return ''; c = Calc.redondear(c); return c < 6.5 ? 'g-bajo' : c < 9 ? 'g-medio' : 'g-alto'; } // mismo número que se muestra
   function gradeHtml(c) { return '<span class="g ' + nivel(c) + '">' + fmt1(c) + '</span>'; }
@@ -1825,9 +1829,8 @@
       '<button class="icon-btn" data-act="asis-dia" data-d="-1">‹</button>' +
       campoFecha(f, 'data-change="asis-fecha" min="' + (S.data.periodos[0] ? S.data.periodos[0].inicio : '') + '" max="' + today() + '"') +
       '<button class="icon-btn" data-act="asis-dia" data-d="1">›</button></div>' +
-      (p ? '<div style="margin-top:8px"><button class="btn sutil" data-act="asis-porcentajes">Ver porcentajes</button></div>' : '') +
-      '<div class="muted small" style="margin-top:6px">' + esc(fmtDate(f)) + ' · ' + (p ? esc(p.nombre) : 'Fuera de los periodos configurados') +
-      (f > today() || dow === 0 || dow === 6 || !p || sinClase ? '' : A.saved ? (misItems().some(function (x) { return x.clave === 'dia|' + S.grupoId + '|' + f; }) ? ' · <b style="color:var(--warn)">Guardada en el celular, por subir</b>' : ' · <b style="color:var(--ok)">Guardada</b>') : ' · <b style="color:var(--warn)">Sin capturar</b>') + '</div></div>';
+      (f > today() || dow === 0 || dow === 6 || !p || sinClase ? '' : '<div class="muted small" style="margin-top:6px">' + (A.saved ? (misItems().some(function (x) { return x.clave === 'dia|' + S.grupoId + '|' + f; }) ? '<b style="color:var(--warn)">Guardada en el celular, por subir</b>' : '<b style="color:var(--ok)">Guardada</b>') : '<b style="color:var(--warn)">Sin capturar</b>') + '</div>') + '</div>';
+    var btnPorc = p ? '<button class="btn sutil block" style="margin-top:8px" data-act="asis-porcentajes">Lista de asistencia</button>' : '';
 
     if (f > today()) return html + '<div class="banner warn">Ese día todavía no llega; no se puede pasar lista por adelantado.</div><button class="btn block" data-act="asis-hoy">Ir a hoy</button>';
     if (dow === 0 || dow === 6) return html + '<div class="banner info">Es fin de semana, no hay clases.</div><button class="btn block" data-act="asis-hoy">Ir a hoy</button>';
@@ -1835,7 +1838,7 @@
 
     if (sinClase) {
       html += '<div class="banner warn"><b>Día sin clase:</b> ' + esc(sinClase.motivo) + '<br><span class="small">No cuenta para asistencias.</span></div>' +
-        '<button class="btn block" data-act="asis-quitar-sinclase">Quitar “sin clase” y pasar lista</button>';
+        '<button class="btn block" data-act="asis-quitar-sinclase">Quitar “sin clase” y pasar lista</button>' + btnPorc;
       return soloVer(!fechaEditable(f), html);
     }
 
@@ -1848,14 +1851,14 @@
 
     var ro = !fechaEditable(f);
     var totales = p ? Calc.asistenciasPeriodo(S.data, p.id) : {};
-    html += '<p class="muted small hint-editar">Toca el estado para cambiarlo: Asistió → Faltó → Retardo → Justificada.</p>';
+    html += '<div class="row nowrap hint-editar" style="margin-bottom:6px"><b class="grow">Lista del día</b>' + ayuda('Toca el estado de cada alumno para cambiarlo: Asistió → Faltó → Retardo → Justificada.', 'Lista del día') + '</div>';
     html += '<div class="list">' + alumnosVisibles().map(function (a) {
       var e = A.estados[a.id], t = totales[a.id];
       return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) +
         (t ? '<small>' + t.asistio + '/' + t.posibles + ' en ' + esc(p.nombre) + '</small>' : '') + '</div>' +
         '<button class="state st-' + e + '" data-act="asis-toggle" data-id="' + a.id + '">' + ESTADOS[e].label + '</button></div>';
     }).join('') + '</div>';
-    html += '<div style="margin-top:12px" class="row"><button class="btn" data-act="asis-todos">Todos asistieron</button>' + (A.saved && !puede('eliminar') ? '' : '<button class="btn ghost" data-act="asis-sinclase">Marcar día sin clase</button>') + '</div>';
+    html += '<div style="margin-top:12px" class="row"><button class="btn" data-act="asis-todos">Todos asistieron</button>' + (A.saved && !puede('eliminar') ? '' : '<button class="btn ghost" data-act="asis-sinclase">Marcar día sin clase</button>') + '</div>' + btnPorc;
     html += '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="asis-guardar">' + (A.saved ? 'Guardar cambios' : 'Guardar asistencia') + '</button></div></div>';
     return soloVer(ro, html);
   }
@@ -1920,8 +1923,8 @@
     var opciones = (E.campo ? '' : '<option value="" selected disabled>Elige la materia</option>') + CAMPOS().map(function (c) { return '<option value="' + c.id + '"' + (c.id === E.campo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('');
     var html = '<div class="card stack"><label class="field"><span>Materia</span><select data-input="trab-campo">' + opciones + '</select></label><label class="field"><span>Nombre de la actividad</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
       '<div class="field"><span>Fecha</span><div class="row nowrap">' + campoFecha(E.fecha, 'data-input="trab-fecha"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '')) + '</div></div></div>' +
-      '<p class="muted small hint-editar">Todos inician como “Entregó”. Toca para cambiar: Entregó → No → Medio.</p>' +
-      '<div class="row" style="margin-bottom:10px"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span><button class="btn" data-act="trab-todos">Todos entregaron</button><button class="btn" data-act="trab-nadie">Nadie entregó</button></div>' +
+      '<div class="trab-resumen"><div class="row nowrap"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span>' + ayuda('Todos inician como “Entregó”. Toca el estado de cada alumno para cambiarlo: Entregó → No → Medio.', 'Entregas') + '</div>' +
+      '<div class="row trab-botones"><button class="btn grow" data-act="trab-todos">Todos entregaron</button><button class="btn grow" data-act="trab-nadie">Nadie entregó</button></div></div>' +
       '<div class="list">' + alumnosVisibles().map(function (a) {
         var v = E.valores[a.id];
         return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><button class="state ' + ENTREGA[v].cls + '" data-act="trab-toggle" data-id="' + a.id + '">' + ENTREGA[v].label + '</button></div>';
@@ -1970,7 +1973,7 @@
         '<div class="stat" style="background:var(--warn-bg)"><b style="color:var(--warn)">' + d.medio + '</b><span>6.5 a 8.9</span></div>' +
         '<div class="stat" style="background:var(--ok-bg)"><b style="color:var(--ok)">' + d.alto + '</b><span>9 o más</span></div></div></div>' : '') +
       '</div>';
-    html += '<div class="row" style="margin-bottom:8px"><p class="muted small grow hint-editar" style="margin:0">Escribe los aciertos. Déjalo vacío si el alumno faltó al examen.</p><button class="btn" data-act="pegar-abrir" data-tipo="ex">📋 Pegar lista</button></div>';
+    html += '<div class="row" style="margin-bottom:8px"><span class="grow hint-editar"><b>Aciertos</b> ' + ayuda('Escribe los aciertos de cada alumno. Déjalo vacío si el alumno faltó al examen.', 'Captura de aciertos') + '</span><button class="btn" data-act="pegar-abrir" data-tipo="ex">📋 Pegar lista</button></div>';
     html += '<div class="list">' + alumnosVisibles().map(function (a, i) {
       var v = X.valores[a.id];
       var cal = v === '' || !r ? null : Number(v) / r * 10;
@@ -2117,7 +2120,7 @@
       '<button class="chip' + (tab === 'RIESGO' ? ' active' : '') + '" data-act="cal-tab" data-v="RIESGO">⚠️ En riesgo (' + enRiesgo.length + ')</button>' +
       '<button class="chip' + (tab === 'GRAF' ? ' active' : '') + '" data-act="cal-tab" data-v="GRAF">📊 Gráficas</button></div>' +
       '<div class="chips" style="margin-bottom:10px">' + CAMPOS().map(function (c) { return '<button class="chip' + (tab === c.id ? ' active' : '') + '" data-act="cal-tab" data-v="' + c.id + '">' + c.nombre + '</button>'; }).join('') + '</div>';
-    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="muted small grow">Toca a un alumno para ver su resumen completo.</span>' +
+    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="grow"><b>Resumen</b> ' + ayuda('Toca a un alumno para ver su resumen completo.', 'Resumen') + '</span>' +
       '<button class="icon-btn info-btn' + (S.cal.info ? ' active' : '') + '" data-act="cal-info" title="Cómo se calcula" aria-label="Cómo se calcula">ⓘ</button></div>';
     if (S.cal.info) {
       html += '<div class="card small" style="padding:10px 12px"><b>' + esc(p.nombre) + '</b> · ' + R.posiblesAsis + ' días de clase<br>' +
@@ -2167,7 +2170,7 @@
 
   function viewRiesgo(lista, p) {
     var U = Calc.UMBRALES;
-    var html = '<p class="muted small">Alumnos que en ' + esc(p.nombre) + ' tienen promedio menor a ' + U.promedio + ', alguna materia con menos de ' + U.materia + ', asistencia menor a ' + Math.round(U.asistencia * 100) + '%, entregan menos del ' + Math.round(U.trabajos * 100) + '% de los trabajos o faltaron a un examen. Primero los más graves.</p>';
+    var html = '<div class="row nowrap" style="margin-bottom:6px"><b class="grow">Alumnos que necesitan apoyo</b>' + ayuda('Alumnos que en ' + p.nombre + ' tienen promedio menor a ' + U.promedio + ', alguna materia con menos de ' + U.materia + ', asistencia menor a ' + Math.round(U.asistencia * 100) + '%, entregan menos del ' + Math.round(U.trabajos * 100) + '% de los trabajos o faltaron a un examen. Primero los más graves.', 'Necesitan apoyo') + '</div>';
     if (!lista.length) return html + '<div class="banner ok">Ningún alumno en riesgo por ahora. 🎉</div>';
     return html + '<div class="list">' + lista.map(function (r) {
       var f = r.fila;
@@ -2180,7 +2183,7 @@
   function viewGraficas(R, p) {
     var C = R.campos;
     if (!C.length || !R.alumnos.length) return '<div class="banner info">Todavía no hay datos para graficar.</div>';
-    var html = '<div class="card"><h3>Distribución de calificaciones · ' + esc(p.nombre) + '</h3><p class="muted small" style="margin-top:0">Cuántos alumnos hay en cada rango, por materia.</p>' +
+    var html = '<div class="card"><h3 class="con-ayuda">Distribución de calificaciones · ' + esc(p.nombre) + ayuda('Cuántos alumnos hay en cada rango, por materia.', 'Distribución de calificaciones') + '</h3>' +
       Graficas.apiladas({
         titulo: 'Distribución de calificaciones',
         categorias: C.map(function (c) { return c.nombre; }).concat(['Promedio']),
@@ -2192,7 +2195,7 @@
       }) + '</div>';
     var diagPropio = Calc.tieneDiagPropio(S.data, p.id), diag = Calc.resultadosExamen(S.data, 'diagnostico', diagPropio ? p.id : null), tri = Calc.resultadosExamen(S.data, 'trimestral', p.id);
     var hay = C.some(function (c) { return diag[c.id].examen || tri[c.id].examen; });
-    html += '<div class="card"><h3>Diagnóstico vs. examen ' + esc(p.nombre) + '</h3><p class="muted small" style="margin-top:0">Promedio del grupo en cada examen. La línea punteada marca 6.5.</p>' +
+    html += '<div class="card"><h3 class="con-ayuda">Diagnóstico vs. examen ' + esc(p.nombre) + ayuda('Promedio del grupo en cada examen. La línea punteada marca 6.5.', 'Diagnóstico vs. examen') + '</h3>' +
       (hay ? Graficas.barrasH({
         titulo: 'Diagnóstico contra examen del trimestre', max: 10, umbral: 6.5,
         categorias: C.map(function (c) { return c.nombre; }),
@@ -2201,7 +2204,6 @@
           { nombre: 'Examen ' + p.nombre, color: '--s2', valores: C.map(function (c) { return tri[c.id].resumen.promedio; }) }
         ]
       }) : '<p class="muted">Aún no hay exámenes capturados.</p>') + '</div>';
-    html += '<p class="muted small">Los números exactos están en la tabla de Distribución del Resumen y en Más → Resultados de exámenes.</p>';
     return html;
   }
 
@@ -2631,7 +2633,7 @@
 
   function viewSuplentes() {
     if (!S.sup || S.sup.grupoId !== S.grupoId) cargarSuplentes();
-    var html = '<h2>Suplentes</h2><p class="muted small" style="margin-top:-6px">Dale acceso temporal a quien te cubra en tus días económicos. Tú decides qué puede hacer y el acceso se apaga solo al terminar la fecha.</p>' +
+    var html = '<h2 class="con-ayuda">Suplentes' + ayuda('Dale acceso temporal a quien te cubra en tus días económicos. Tú decides qué puede hacer y el acceso se apaga solo al terminar la fecha.', 'Suplentes') + '</h2>' +
       '<button class="btn primary block" data-act="sup-nuevo">+ Dar acceso a un suplente</button>';
     if (S.sup.error) return html + '<div class="banner warn" style="margin-top:12px">' + esc(S.sup.error) + '</div>';
     if (!S.sup.data) return html + '<div class="loading"><div class="spinner"></div>Cargando…</div>';
@@ -2755,12 +2757,12 @@
         (a.activo ? '' : '<small>' + ESTADO_ALUMNO[a.estado] + (a.fechaBaja ? ' · ' + esc(fmtDate(a.fechaBaja)) : '') + (a.nota ? ' · ' + esc(a.nota) : '') + '</small>') + '</div>' +
         (a.activo ? '' : '<span class="badge off">' + ESTADO_ALUMNO[a.estado] + '</span>') + '<span>›</span></div>';
     };
-    return '<h2>Alumnos (' + activos.length + ' activos)</h2><p class="muted small">La lista se ordena sola por orden alfabético (apellido paterno, materno y nombre) cada vez que agregas o corriges un alumno.</p>' +
+    return '<h2 class="con-ayuda">Alumnos (' + activos.length + ' activos)' + ayuda('La lista se ordena sola por orden alfabético (apellido paterno, materno y nombre) cada vez que agregas o corriges un alumno.', 'Alumnos') + '</h2>' +
       (activos.length > 1 ? '<div class="card stack"><b class="small">¿Cómo quieres ver la lista?</b>' + htmlSegmentos('orden-lista', 'Orden de la lista', ordenLista(), ORDENES_LISTA) +
         '<p class="muted small" style="margin:0">' + (ordenLista() === 'num' ? 'Es el orden oficial de la lista.' : 'Solo cambia cómo se ve y el orden en que capturas y pegas; el número de lista, el nombre guardado y las exportaciones no cambian. Se recuerda en este dispositivo para este grupo.') + '</p>' +
         (vv.ambiguos ? '<div class="banner info small" style="margin:0">' + plural(vv.ambiguos, 'nombre no se puede separar', 'nombres no se pueden separar') + ' con certeza (tres palabras, partículas como DE/LA…): se muestran como están guardados, juntos al final y en su número de lista.</div>' : '') + '</div>' : '') +
       '<div class="list">' + (activos.length ? activos.map(fila).join('') : '<div class="item muted">Sin alumnos activos</div>') + '</div>' +
-      (otros.length ? '<h3 style="margin-top:16px">Bajas y transferencias (' + otros.length + ')</h3><p class="muted small">Ya no aparecen en la lista ni en las calificaciones, pero su historial se conserva.</p><div class="list">' + otros.map(fila).join('') + '</div>' : '') +
+      (otros.length ? '<h3 class="con-ayuda" style="margin-top:16px">Bajas y transferencias (' + otros.length + ')' + ayuda('Ya no aparecen en la lista ni en las calificaciones, pero su historial se conserva.', 'Bajas y transferencias') + '</h3><div class="list">' + otros.map(fila).join('') + '</div>' : '') +
       tarjetaAgregar();
   }
 
@@ -2891,17 +2893,17 @@
   function viewPeriodos() {
     var w = S.data.grupo.pesos;
     var sep = S.data.grupo.calendarioSep;
-    var html = '<h2>Periodos</h2><p class="muted small">Las asistencias, trabajos y exámenes se agrupan por estas fechas. Un trimestre que todavía no empieza no se puede seleccionar.</p>' +
+    var html = '<h2 class="con-ayuda">Periodos' + ayuda('Las asistencias, trabajos y exámenes se agrupan por estas fechas. Un trimestre que todavía no empieza no se puede seleccionar.', 'Periodos') + '</h2>' +
       (sep ? '<div class="card"><b>Calendario oficial SEP ' + esc(S.data.grupo.ciclo) + '</b><p class="muted small" style="margin:4px 0 10px">Pone las fechas oficiales de T1, T2 y T3 y marca los días sin clase (CTE, suspensiones y vacaciones). Lo que ya capturaste se conserva.</p><button class="btn primary" data-act="aplicar-sep">Usar calendario SEP</button></div>' : '') +
       '<div id="periodos">' +
       S.data.periodos.map(function (p) { return periodoRow(p); }).join('') + '</div>' +
       '<div class="row" style="margin:10px 0 18px"><button class="btn" data-act="periodo-agregar">+ Agregar periodo</button><button class="btn primary" data-act="periodos-guardar">Guardar periodos</button></div>' +
-      '<h2>Porcentajes de la calificación</h2><p class="muted small">Cuánto vale cada parte dentro de la calificación de cada materia. Todo junto debe sumar 100%.</p><div class="card stack">' +
+      '<h2 class="con-ayuda">Porcentajes de la calificación' + ayuda('Cuánto vale cada parte dentro de la calificación de cada materia. Todo junto debe sumar 100%.', 'Porcentajes de la calificación') + '</h2><div class="card stack">' +
       [['examen', 'Examen'], ['trabajos', 'Trabajos y tareas'], ['asistencia', 'Asistencia'], ['disciplina', 'Disciplina']].map(function (k) {
         return '<label class="field"><span>' + k[1] + ' (%)</span><input type="number" min="0" max="100" class="peso-input" data-input="peso" id="peso-' + k[0] + '" value="' + w[k[0]] + '"></label>';
       }).join('') +
       '<label class="field"><span>Puntos máximos de disciplina</span><input type="number" min="1" id="disc-max" value="' + S.data.grupo.disciplinaMax + '"></label></div>' +
-      '<h3>Otros conceptos</h3><p class="muted small">Agrega lo que también califiques: participación, proyecto, cuaderno, tareas en casa… Se capturan en la pestaña Exámenes, junto a Disciplina.</p>' +
+      '<h3 class="con-ayuda">Otros conceptos' + ayuda('Agrega lo que también califiques: participación, proyecto, cuaderno, tareas en casa… Se capturan en la pestaña Exámenes, junto a Disciplina.', 'Otros conceptos') + '</h3>' +
       '<div id="conceptos">' + Calc.conceptos(S.data).map(conceptoRow).join('') + '</div>' +
       '<div class="row" style="margin:6px 0 10px"><button class="btn" data-act="concepto-agregar">+ Agregar concepto</button></div>' +
       '<div class="card row"><span class="grow">Total</span><b id="peso-suma"></b></div>' +
@@ -3218,7 +3220,7 @@
     return '<h2>' + (C.nuevo ? 'Nuevo calendario' : 'Calendario ' + esc(C.ciclo)) + '</h2>' +
       '<div class="card"><label class="field"><span>Ciclo escolar</span><input type="text" id="cal-ciclo" placeholder="2027-2028" value="' + esc(C.ciclo) + '"' + (C.nuevo ? '' : ' disabled') + '></label></div>' +
       '<h2>Periodos</h2><div id="cal-periodos">' + C.periodos.map(calPeriodoRow).join('') + '</div><button class="btn" data-act="cal-periodo-agregar">+ Periodo</button>' +
-      '<h2>Días sin clase</h2><p class="muted small">CTE, días festivos, vacaciones y suspensiones. Para vacaciones pon el rango completo: solo se cuentan los días de lunes a viernes.</p>' +
+      '<h2 class="con-ayuda">Días sin clase' + ayuda('CTE, días festivos, vacaciones y suspensiones. Para vacaciones pon el rango completo: solo se cuentan los días de lunes a viernes.', 'Días sin clase') + '</h2>' +
       '<div id="cal-dias">' + C.dias.map(calDiaRow).join('') + '</div><button class="btn" data-act="cal-dia-agregar">+ Día o rango</button>' +
       '<div class="sticky-actions"><div class="inner"><button class="btn ghost" data-act="cal-cancelar">Cancelar</button><button class="btn primary" data-act="cal-guardar">Guardar calendario</button></div></div>';
   }
@@ -3313,7 +3315,7 @@
   function viewMaterias() {
     if (!S.matEdit) S.matEdit = S.data.materias.map(function (m) { return { clave: m.clave, nombre: m.nombre, corto: m.corto, activo: m.activo }; });
     var L = S.matEdit;
-    return '<h2>Materias</h2><p class="muted small">Cada materia tiene sus propios trabajos y exámenes. Ocultarla no borra lo que ya capturaste. El “nombre corto” se usa en botones y tablas.</p>' +
+    return '<h2 class="con-ayuda">Materias' + ayuda('Cada materia tiene sus propios trabajos y exámenes. Ocultarla no borra lo que ya capturaste. El “nombre corto” se usa en botones y tablas.', 'Materias') + '</h2>' +
       L.map(function (m, i) {
         return '<div class="card" style="' + (m.activo ? '' : 'opacity:.6') + '"><label class="field"><span>Nombre</span><input type="text" data-input="mat-nombre" data-i="' + i + '" value="' + esc(m.nombre) + '" placeholder="Ej: Inglés"></label>' +
           '<div class="row nowrap" style="margin-top:8px"><label class="field grow"><span>Nombre corto</span><input type="text" maxlength="20" data-input="mat-corto" data-i="' + i + '" value="' + esc(m.corto) + '"></label>' +
@@ -3672,6 +3674,7 @@
       catch (e) { toast(e.message, true); }
     },
     'ini-riesgo': function () { S.view = 'calificaciones'; S.cal.tab = 'RIESGO'; render(); window.scrollTo(0, 0); },
+    'ayuda': function (el) { Dlg.aviso({ titulo: el.dataset.t, texto: el.dataset.x }); },
     'asis-porcentajes': function () {
       if (!S.asis) return;
       var p = periodoDeFecha(S.asis.fecha); if (!p) return;

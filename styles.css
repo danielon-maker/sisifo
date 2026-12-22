@@ -158,8 +158,17 @@ textarea { min-height: 120px; }
 .item.clickable:hover, .menu-list .item:hover { background: var(--card-2); }
 .item input[type=number] { width: 76px; text-align: center; padding: 8px; }
 
+/* Botón «?»: explicación que no hace falta ver siempre. Área táctil de 44 px, círculo visible de 28 px */
+.ayuda-btn { position: relative; flex: none; width: 28px; height: 28px; margin: 8px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: var(--card-2); color: var(--link); font: inherit; font-weight: 700; font-size: .9rem; line-height: 1; cursor: pointer; }
+.ayuda-btn::after { content: ''; position: absolute; inset: -8px; }
+.con-ayuda { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.con-ayuda .ayuda-btn { margin: -6px 0; }
+.trab-botones { margin-top: 8px; margin-bottom: 10px; }
+.trab-botones { flex-wrap: nowrap; }
+.trab-botones .btn { min-width: 0; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+
 /* Estados de asistencia y entrega: color + letra (no depende solo del color) */
-.state { border: 1px solid transparent; min-width: 76px; height: 44px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; flex: none; }
+.state { border: 1px solid transparent; min-width: 92px; height: 44px; padding: 0 14px; white-space: nowrap; overflow: visible; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; flex: none; }
 .st-P, .st-1 { background: var(--ok-bg); color: var(--ok); }
 .st-F, .st-0 { background: var(--bad-bg); color: var(--bad); }
 .st-R, .st-05 { background: var(--warn-bg); color: var(--warn); }
