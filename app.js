@@ -2617,6 +2617,7 @@
     var fmt = S.data.grupo.formatoNombre;
     if (!fmt || S.elegirFormato) {
       return '<div class="card stack" style="margin-top:14px"><h3>¿Cómo escribes los nombres en este grupo?</h3>' +
+        (!S.data.alumnos.length ? '<div class="banner info small" style="margin:0">💻 Si ya tienes tu lista en Excel, es más fácil abrir <b>app.sisifo.mx</b> en una computadora y pegarla completa. También puedes seguir aquí desde el celular.</div>' : '') +
         '<p class="muted small">La lista se ordena alfabéticamente según como estén escritos, así que todos los alumnos del grupo deben escribirse igual.' + (S.data.alumnos.length && !fmt ? ' Revisa cómo están los que ya tienes y elige ese mismo formato.' : '') + '</p>' +
         Object.keys(FORMATOS).map(function (k) {
           return '<button class="btn block' + (k === fmt ? ' primary' : '') + '" style="text-align:left" data-act="formato-elegir" data-v="' + k + '"><b>' + FORMATOS[k].titulo + '</b><br><span class="small" style="font-weight:400">Ej: ' + FORMATOS[k].ej + '</span></button>';
@@ -2909,6 +2910,12 @@
     return g;
   }
 
+  /** Abre el buscador de escuelas desde el formulario del grupo, conservando lo ya capturado. */
+  function buscarEscuelaGrupo() {
+    var g = borradorGrupo();
+    modalEscuelas(function (e) { if (e) { g.cct = e.cct; g.escuela = e.nombre; } modalGrupo(g); });
+  }
+
   // ===================== Calendarios SEP (admin) =====================
   /** Junta días seguidos (de lunes a viernes) con el mismo motivo en rangos, para editarlos más fácil. */
   function rangosSinClase(dias) {
@@ -3001,16 +3008,35 @@
         '<label class="row"><input type="checkbox" name="activo"' + (g.activo ? ' checked' : '') + '> Activo (desmárcalo para archivar el grupo al terminar el ciclo)</label>' +
         '<button class="btn primary block" type="submit">Guardar</button></form>' +
         (esAdmin && g.id ? '<div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px"><button class="btn danger block" data-act="grupo-eliminar" data-id="' + g.id + '">Eliminar grupo</button></div>' : ''));
+      var enviando = false;
       document.getElementById('form-grupo').addEventListener('submit', function (e) {
         e.preventDefault();
+        if (enviando) return;
         var f = e.target;
         var p = { id: g.id, grado: f.grado.value, letra: f.letra.value, ciclo: f.ciclo.value.trim(), cct: g.cct || '', activo: f.activo.checked };
         if (esAdmin) p.usuarioId = f.usuarioId.value;
-        busy(f.querySelector('button[type=submit]'), api('saveGroup', p), 'Grupo guardado').then(function (r) {
-          closeModal();
-          var esNuevo = !g.id;
-          if (esNuevo && (!esAdmin || p.usuarioId === S.user.id || !p.usuarioId)) { S.grupoId = r.id; S.view = 'asistencia'; S.mas = null; S.data = null; S.periodoId = null; saveSession(); }
-          return loadGroups().then(function () { render(); return esNuevo && S.grupoId === r.id ? loadGroupData() : refresh(); });
+        var guardar = function () {
+          return busy(f.querySelector('button[type=submit]'), api('saveGroup', p), 'Grupo guardado').then(function (r) {
+            closeModal();
+            var esNuevo = !g.id;
+            if (esNuevo && (!esAdmin || p.usuarioId === S.user.id || !p.usuarioId)) { S.grupoId = r.id; S.view = 'asistencia'; S.mas = null; S.data = null; S.periodoId = null; saveSession(); }
+            return loadGroups().then(function () { render(); return esNuevo && S.grupoId === r.id ? loadGroupData() : refresh(); });
+          });
+        };
+        enviando = true;
+        // Grupo nuevo sin escuela: avisamos antes de guardar. Cerrar el aviso deja la captura como está.
+        var paso = (!g.id && !p.cct) ? Dlg.elegir({
+          titulo: 'Este grupo no tiene escuela',
+          texto: 'Con la escuela, el grupo queda ligado a su CCT y a su calendario oficial. Puedes buscarla ahora o agregarla después en Mi grupo.',
+          opciones: [
+            { texto: 'Buscar escuela', v: 'buscar' },
+            { texto: 'Continuar sin escuela', v: 'seguir' }
+          ]
+        }) : Promise.resolve('seguir');
+        paso.then(function (r) {
+          if (r === 'buscar') { enviando = false; return buscarEscuelaGrupo(); }
+          if (r !== 'seguir') { enviando = false; return; }
+          return guardar().then(function () { enviando = false; }, function () { enviando = false; });
         });
       });
     }).catch(function (e) { closeModal(); toast(e.message, true); });
@@ -3673,10 +3699,7 @@
     'usuario-editar': function (el) { modalUsuario(S.admin.users.filter(function (u) { return u.id === el.dataset.id; })[0]); },
     'grupo-nuevo': function () { modalGrupo(null); },
     'mi-grupo-editar': function () { var g = S.groups.filter(function (x) { return x.id === S.grupoId; })[0]; modalGrupo(g); },
-    'escuela-buscar': function () {
-      var g = borradorGrupo();
-      modalEscuelas(function (e) { if (e) { g.cct = e.cct; g.escuela = e.nombre; } modalGrupo(g); });
-    },
+    'escuela-buscar': function () { buscarEscuelaGrupo(); },
     'escuela-quitar': function () { var g = borradorGrupo(); g.cct = ''; g.escuela = ''; modalGrupo(g); },
     'escuela-elegir': function (el) {
       var E = S.esc, e = (E.resultados || []).filter(function (x) { return x.cct === el.dataset.cct; })[0];
