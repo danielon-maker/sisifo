@@ -228,7 +228,60 @@
     return r;
   }
 
+
+  // ---------- Orden visible de la lista (solo se muestra; nunca cambia el nombre guardado, el número ni el ID) ----------
+  /**
+   * Separa un nombre ya guardado en {ap, nom} solo cuando el corte es seguro: coma explícita, dos palabras (1+1) o
+   * cuatro sin partículas (2+2). En cualquier otro caso devuelve ok:false y el nombre se muestra como está guardado.
+   */
+  function separar(nombre, formato) {
+    var t = String(nombre || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    var nombrePrimero = formato === 'nombre';
+    if (!t) return { ok: false, vacio: true };
+    var ap, nom, k;
+    if (t.indexOf(',') >= 0) {
+      var partes = t.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      if (partes.length !== 2) return { ok: false };
+      ap = nombrePrimero ? partes[1] : partes[0]; nom = nombrePrimero ? partes[0] : partes[1];
+      return { ok: true, ap: ap.replace(/\s+/g, ' '), nom: nom.replace(/\s+/g, ' ') };
+    }
+    var pals = palabras(t);
+    if (pals.length === 1) return { ok: false, unaPalabra: true };
+    if (pals.some(function (p) { return PARTICULAS[plano(p)]; })) return { ok: false };
+    if (pals.length === 2) k = 1; else if (pals.length === 4) k = 2; else return { ok: false };
+    var a = pals.slice(0, k).join(' '), b = pals.slice(k).join(' ');
+    return nombrePrimero ? { ok: true, nom: a, ap: b } : { ok: true, ap: a, nom: b };
+  }
+  /** Cómo se escribe un alumno en la vista elegida: 'num' (como está guardado), 'apellido' o 'nombre'. */
+  function textoVista(a, vista, formato) {
+    var f = formato === 'nombre' ? 'nombre' : 'apellidos';
+    if (vista !== 'apellido' && vista !== 'nombre') return { txt: a.nombre, ambiguo: false };
+    if ((vista === 'apellido') === (f === 'apellidos')) return { txt: a.nombre, ambiguo: false }; // ya está escrito así
+    var s = separar(a.nombre, f);
+    if (!s.ok) return { txt: a.nombre, ambiguo: !s.vacio && !s.unaPalabra };
+    return { txt: vista === 'apellido' ? juntar(s.ap, s.nom) : juntar(s.nom, s.ap), ambiguo: false };
+  }
+  var colador = null;
+  function comparar(x, y) {
+    if (colador === null) { try { colador = new Intl.Collator('es', { sensitivity: 'base' }); } catch (e) { colador = false; } }
+    if (colador) return colador.compare(x, y);
+    var px = plano(x), py = plano(y); return px < py ? -1 : px > py ? 1 : 0;
+  }
+  /**
+   * Ordena una copia de los alumnos para mostrarla. Devuelve los mismos objetos (sin tocar nombre, num ni id), el texto a
+   * mostrar de cada uno por id y cuántos no se pudieron separar con certeza. 'num' conserva el orden oficial del servidor.
+   */
+  function ordenarVista(alumnos, vista, formato) {
+    var info = {}, ambiguos = 0;
+    var lista = (alumnos || []).slice().sort(function (a, b) { return a.num - b.num; });
+    lista.forEach(function (a) { var r = textoVista(a, vista, formato); info[a.id] = r.txt; if (r.ambiguo) ambiguos++; });
+    if (vista === 'apellido' || vista === 'nombre') {
+      lista.sort(function (a, b) { return comparar(info[a.id], info[b.id]) || (a.num - b.num); });
+    }
+    return { lista: lista, nombres: info, ambiguos: ambiguos };
+  }
+
   var api = { clave: clave, limpiar: limpiar, partir: partir, leer: leer, preparar: preparar, construir: construir, marcarDuplicados: marcarDuplicados,
-    nombreFinal: nombreFinal, seAgrega: seAgrega, resumen: resumen, unidades: unidades };
+    nombreFinal: nombreFinal, seAgrega: seAgrega, resumen: resumen, unidades: unidades, separar: separar, ordenarVista: ordenarVista };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Lista = api;
 })(this);

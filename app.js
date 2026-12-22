@@ -241,6 +241,28 @@
   function gradeHtml(c) { return '<span class="g ' + nivel(c) + '">' + fmt1(c) + '</span>'; }
   function campoNombre(id) { var c = CAMPOS().filter(function (x) { return x.id === id; })[0]; return c ? c.nombre : ''; }
   function alumnosActivos() { return S.data ? S.data.alumnos.filter(function (a) { return a.activo; }) : []; }
+
+  // ===== Orden visible de la lista =====
+  // Solo cambia cómo se ve y en qué orden se captura o se pega. El nombre guardado, el número de lista (num), el ID, los
+  // cálculos, las exportaciones y la API no cambian nunca. La preferencia vive solo en este dispositivo, por cuenta y grupo.
+  var ORDENES_LISTA = [['num', 'Número de lista'], ['apellido', 'Por apellidos'], ['nombre', 'Por nombres']];
+  function claveOrdenLista() { return 'sisifo_orden|' + (uidActual() || '') + '|' + (S.grupoId || ''); }
+  function ordenLista() {
+    try { var v = localStorage.getItem(claveOrdenLista()); return v === 'apellido' || v === 'nombre' ? v : 'num'; } catch (e) { return 'num'; }
+  }
+  function guardarOrdenLista(v) {
+    try { if (v === 'num') localStorage.removeItem(claveOrdenLista()); else localStorage.setItem(claveOrdenLista(), v); } catch (e) { /* sin almacenamiento: se queda el orden oficial */ }
+  }
+  function vistaLista(alumnos) { return Lista.ordenarVista(alumnos, ordenLista(), S.data ? S.data.grupo.formatoNombre : null); }
+  /** Alumnos activos en el orden en que se ven. La misma lista alimenta la captura y el pegado por renglón. */
+  function alumnosVisibles() { return vistaLista(alumnosActivos()).lista; }
+  /** Cómo se escribe este alumno en pantalla (el nombre guardado no cambia). */
+  function nombreVis(a) { return Lista.ordenarVista([a], ordenLista(), S.data ? S.data.grupo.formatoNombre : null).nombres[a.id]; }
+  function filasVisibles(filas) {
+    var v = vistaLista(filas.map(function (f) { return f.alumno; })), pos = {};
+    v.lista.forEach(function (a, i) { pos[a.id] = i; });
+    return filas.slice().sort(function (x, y) { return pos[x.alumno.id] - pos[y.alumno.id]; });
+  }
   function periodo() { return S.data && S.data.periodos.filter(function (p) { return p.id === S.periodoId; })[0]; }
   function periodoDeFecha(f) { return S.data.periodos.filter(function (p) { return f >= p.inicio && f <= p.fin; })[0]; }
 
@@ -1821,9 +1843,9 @@
     var ro = !fechaEditable(f);
     var totales = p ? Calc.asistenciasPeriodo(S.data, p.id) : {};
     html += '<p class="muted small hint-editar">Toca el estado para cambiarlo: Asistió → Faltó → Retardo → Justificada.</p>';
-    html += '<div class="list">' + alumnosActivos().map(function (a) {
+    html += '<div class="list">' + alumnosVisibles().map(function (a) {
       var e = A.estados[a.id], t = totales[a.id];
-      return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) +
+      return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) +
         (t ? '<small>' + t.asistio + '/' + t.posibles + ' en ' + esc(p.nombre) + '</small>' : '') + '</div>' +
         '<button class="state st-' + e + '" data-act="asis-toggle" data-id="' + a.id + '">' + ESTADOS[e].label + '</button></div>';
     }).join('') + '</div>';
@@ -1892,9 +1914,9 @@
       '<div class="field"><span>Fecha</span><div class="row nowrap">' + campoFecha(E.fecha, 'data-input="trab-fecha"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '')) + '</div></div></div>' +
       '<p class="muted small hint-editar">Todos inician como “Entregó”. Toca para cambiar: Entregó → No → Medio.</p>' +
       '<div class="row" style="margin-bottom:10px"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span><button class="btn" data-act="trab-todos">Todos entregaron</button></div>' +
-      '<div class="list">' + alumnosActivos().map(function (a) {
+      '<div class="list">' + alumnosVisibles().map(function (a) {
         var v = E.valores[a.id];
-        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><button class="state ' + ENTREGA[v].cls + '" data-act="trab-toggle" data-id="' + a.id + '">' + ENTREGA[v].label + '</button></div>';
+        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><button class="state ' + ENTREGA[v].cls + '" data-act="trab-toggle" data-id="' + a.id + '">' + ENTREGA[v].label + '</button></div>';
       }).join('') + '</div>';
     if (E.id && puede('eliminar')) html += '<div style="margin-top:14px"><button class="btn danger block" data-act="trab-eliminar">Eliminar actividad</button></div>';
     html += '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="trab-guardar">Guardar actividad</button></div></div>';
@@ -1941,10 +1963,10 @@
         '<div class="stat" style="background:var(--ok-bg)"><b style="color:var(--ok)">' + d.alto + '</b><span>9 o más</span></div></div></div>' : '') +
       '</div>';
     html += '<div class="row" style="margin-bottom:8px"><p class="muted small grow hint-editar" style="margin:0">Escribe los aciertos. Déjalo vacío si el alumno faltó al examen.</p><button class="btn" data-act="pegar-abrir" data-tipo="ex">📋 Pegar lista</button></div>';
-    html += '<div class="list">' + alumnosActivos().map(function (a, i) {
+    html += '<div class="list">' + alumnosVisibles().map(function (a, i) {
       var v = X.valores[a.id];
       var cal = v === '' || !r ? null : Number(v) / r * 10;
-      return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '<small>' + (v === '' ? 'Faltó / sin capturar' : 'Calificación ' + fmt1(cal)) + '</small></div>' +
+      return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '<small>' + (v === '' ? 'Faltó / sin capturar' : 'Calificación ' + fmt1(cal)) + '</small></div>' +
         '<input type="number" min="0" inputmode="numeric" data-input="ex-aciertos" data-id="' + a.id + '" data-i="' + i + '" value="' + esc(v) + '" enterkeyhint="next"></div>';
     }).join('') + '</div>';
     if (X.existe && puede('eliminar')) html += '<div style="margin-top:14px"><button class="btn danger block" data-act="ex-eliminar">Eliminar este examen</button></div>';
@@ -2030,8 +2052,8 @@
     }
     html += '<div class="banner info small"><b>' + esc(k.nombre) + '</b> de <b>' + esc(p.nombre) + '</b>' + (k.tipo === 'materia' ? ' en <b>' + esc(campoNombre(materia)) + '</b>' : '') + ': puntos de 0 a ' + k.max + '. Vale ' + (k.tipo === 'materia' ? pctEf(k.peso, materia) + ' de la calificación de esta materia' : k.peso + '% de ' + (k.materias && k.materias.length ? 'la calificación de: <b>' + k.materias.map(campoNombre).filter(Boolean).map(esc).join(', ') + '</b>' : 'la calificación de <b>cada</b> materia')) + '.</div>' +
       '<div class="row" style="margin-bottom:10px"><button class="btn" data-act="pts-todos">Poner ' + k.max + ' a los vacíos</button><button class="btn" data-act="pegar-abrir" data-tipo="pts">📋 Pegar lista</button></div>' +
-      '<div class="list">' + alumnosActivos().map(function (a) {
-        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" max="' + k.max + '" step="0.5" inputmode="decimal" data-input="pts" data-id="' + a.id + '" value="' + esc(P.valores[a.id]) + '"></div>';
+      '<div class="list">' + alumnosVisibles().map(function (a) {
+        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><input type="number" min="0" max="' + k.max + '" step="0.5" inputmode="decimal" data-input="pts" data-id="' + a.id + '" value="' + esc(P.valores[a.id]) + '"></div>';
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="pts-guardar">Guardar ' + esc(k.nombre.toLowerCase()) + '</button></div></div>';
     return html;
   }
@@ -2043,6 +2065,7 @@
     if (tipo === 'carga' && S.carga.concepto.indexOf('TRAB_') !== 0) return;
     if (tipo === 'ex' && !(max > 0)) return toast('Primero escribe el número de reactivos', true);
     openModal('<div class="row"><h2 class="grow">Pegar ' + (tipo === 'ex' ? 'aciertos' : tipo === 'carga' ? 'trabajos entregados' : kp ? esc(kp.nombre.toLowerCase()) : 'puntos de disciplina') + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
+      ordenPegarHTML() +
       '<p class="muted small">Copia la columna desde Excel (o escribe un renglón por alumno) y pégala aquí. Puede ser:</p>' +
       '<ul class="muted small" style="margin:0 0 8px;padding-left:18px"><li>Solo los números, ' + (tipo === 'carga' ? 'un renglón por alumno, en el mismo orden que ves en la pantalla (si copias menos o más renglones, o algo que no sea número, no se llena nada hasta que lo corrijas). Un renglón vacío = sin dato; 0 = no entregó ningún trabajo' : 'en el orden de la lista. Un renglón vacío o “F” = ' + (tipo === 'ex' ? 'faltó' : 'sin dato')) + '.</li>' + (tipo === 'carga' ? '' : '<li>Número de lista y valor: <code>5 18</code></li><li>Nombre y valor: <code>Acosta Angel 18</code></li>') + '</ul>' +
       '<textarea id="pegar-texto" style="min-height:180px;font-family:ui-monospace,monospace" placeholder="18&#10;16&#10;17&#10;…"></textarea>' +
@@ -2052,11 +2075,22 @@
     setTimeout(function () { var t = document.getElementById('pegar-texto'); if (t) t.focus(); }, 50);
   }
 
+  /** Dice con qué orden se pega: es el mismo que se ve en la captura. */
+  function ordenPegarHTML() {
+    var v = alumnosVisibles(), o = ordenLista(), nom = ORDENES_LISTA.filter(function (x) { return x[0] === o; })[0][1];
+    return '<div class="banner info small" style="margin:0 0 8px"><b>Orden de esta lista: ' + esc(nom.toLowerCase()) + '.</b> El renglón 1 es ' + (v[0] ? '#' + v[0].num + ' ' + esc(nombreVis(v[0])) : '—') +
+      (v[1] ? ', el 2 es #' + v[1].num + ' ' + esc(nombreVis(v[1])) : '') + '. Pega en ese orden o escribe el número de lista o el nombre en cada renglón.</div>';
+  }
   function revisarPegado(el) {
-    var res = Pegado.interpretar(document.getElementById('pegar-texto').value, alumnosActivos(), { max: Number(el.dataset.max), estricto: el.dataset.tipo === 'carga' });
+    var visibles = alumnosVisibles();
+    var res = Pegado.interpretar(document.getElementById('pegar-texto').value, visibles, { max: Number(el.dataset.max), estricto: el.dataset.tipo === 'carga' });
     var out = document.getElementById('pegar-resultado');
-    out.innerHTML = '<div class="banner ' + (res.problemas.length ? 'warn' : 'ok') + '" style="margin:0"><b>' + res.asignados + ' de ' + alumnosActivos().length + ' alumnos</b> se llenarán' +
-      (res.modo === 'nombre' ? ' (buscando por nombre)' : ' (por orden de lista)') + '.' +
+    out.innerHTML = '<div class="banner ' + (res.problemas.length ? 'warn' : 'ok') + '" style="margin:0"><b>' + res.asignados + ' de ' + visibles.length + ' alumnos</b> se llenarán' +
+      (res.modo === 'nombre' ? ' (buscando por nombre)' : ' (en el orden de esta pantalla)') + '.' +
+      (res.previa.length ? '<div class="small" style="margin-top:4px">Para comprobar: ' + res.previa.slice(0, 3).map(function (q) {
+        var al = visibles.filter(function (x) { return x.id === q.id; })[0];
+        return 'renglón ' + q.renglon + ' → #' + q.num + ' ' + esc(al ? nombreVis(al) : '') + (q.valor === '' ? ' (sin dato)' : ': ' + q.valor);
+      }).join(' · ') + (res.previa.length > 3 ? '…' : '') + '</div>' : '') +
       (res.problemas.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + res.problemas.slice(0, 8).map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + (res.problemas.length > 8 ? '<li>…y ' + (res.problemas.length - 8) + ' más</li>' : '') + '</ul>' : '') + '</div>';
     document.querySelector('[data-act="pegar-aplicar"]').disabled = res.asignados === 0;
     return res;
@@ -2097,9 +2131,9 @@
     if (tab === 'TODOS') {
       if (enRiesgo.length) html += '<div class="banner warn small">⚠️ <b>' + enRiesgo.length + ' alumno' + (enRiesgo.length === 1 ? '' : 's') + ' en riesgo</b> en ' + esc(p.nombre) + '. <a href="#" data-act="cal-tab" data-v="RIESGO">Ver quiénes y por qué</a></div>';
       html += '<div class="table-wrap"><table><thead><tr><th>#</th><th class="left">Alumno</th>' + CAMPOS().map(function (c) { return '<th>' + c.nombre.slice(0, 4) + '</th>'; }).join('') + '<th title="Disciplina (puntos)">⭐ Disc.</th><th>Prom.</th></tr></thead><tbody>' +
-        R.alumnos.map(function (f) {
+        filasVisibles(R.alumnos).map(function (f) {
           var dp = f.disc.puntos;
-          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(f.alumno.nombre) + '</td>' +
+          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(nombreVis(f.alumno)) + '</td>' +
             CAMPOS().map(function (c) { var x = f.campos[c.id]; return '<td>' + gradeHtml(x.cal) + (x.parcial ? '<sup class="muted" title="Parcial: falta ' + x.faltan.join(', ') + '">*</sup>' : '') + '</td>'; }).join('') +
             '<td><span class="g ' + nivel(f.disc.efectivos / f.disc.max * 10) + '">' + f.disc.efectivos + '</span></td><td>' + gradeHtml(f.promedio) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
@@ -2107,9 +2141,9 @@
       var pc = R.porCampo[tab];
       html += '<div class="table-wrap"><table><thead><tr><th>#</th><th class="left">Alumno</th><th>Examen<br>' + (pc.examen ? pc.examen.reactivos + ' r.' : '—') + '</th><th>Trabajos<br>de ' + pc.posibles + '</th><th>Asist.<br>de ' + R.posiblesAsis + '</th><th>Disc.</th>' +
         conceptosDe(tab).map(function (k) { return '<th>' + esc(k.nombre.slice(0, 10)) + '<br>de ' + k.max + '</th>'; }).join('') + '<th>Cal.</th></tr></thead><tbody>' +
-        R.alumnos.map(function (f) {
+        filasVisibles(R.alumnos).map(function (f) {
           var c = f.campos[tab];
-          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(f.alumno.nombre) + '</td><td>' + (c.examen.aciertos == null ? 'Faltó' : c.examen.aciertos) + '</td><td>' + fmt1(c.trabajos.hechos).replace('.0', '') + '</td><td>' + f.asis.asistio + '</td><td>' + f.disc.efectivos + '</td>' +
+          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(nombreVis(f.alumno)) + '</td><td>' + (c.examen.aciertos == null ? 'Faltó' : c.examen.aciertos) + '</td><td>' + fmt1(c.trabajos.hechos).replace('.0', '') + '</td><td>' + f.asis.asistio + '</td><td>' + f.disc.efectivos + '</td>' +
             conceptosDe(tab).map(function (k) { var e = c.extras[k.clave]; return '<td>' + (e.valor == null ? '—' : e.valor) + '</td>'; }).join('') + '<td>' + gradeHtml(c.cal) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
@@ -2129,7 +2163,7 @@
     if (!lista.length) return html + '<div class="banner ok">Ningún alumno en riesgo por ahora. 🎉</div>';
     return html + '<div class="list">' + lista.map(function (r) {
       var f = r.fila;
-      return '<div class="item clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><span class="num">' + f.alumno.num + '</span><div class="name">' + esc(f.alumno.nombre) +
+      return '<div class="item clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><span class="num">' + f.alumno.num + '</span><div class="name">' + esc(nombreVis(f.alumno)) +
         '<div>' + r.motivos.map(function (m) { return '<span class="riesgo-motivo' + (m.g ? '' : ' medio') + '">' + esc(m.t) + '</span>'; }).join('') + '</div></div>' +
         gradeHtml(f.promedio) + '<span>›</span></div>';
     }).join('') + '</div>';
@@ -2168,7 +2202,7 @@
     var f = R.alumnos.filter(function (x) { return x.alumno.id === id; })[0];
     if (!f) return;
     var w = S.data.grupo.pesos;
-    var html = '<div class="row"><h2 class="grow">' + esc(f.alumno.nombre) + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
+    var html = '<div class="row"><h2 class="grow">' + esc(nombreVis(f.alumno)) + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
       '<p class="muted small">' + esc(R.periodo.nombre) + ' · Asistencias ' + f.asis.asistio + '/' + f.asis.posibles + ' · Disciplina ' + f.disc.efectivos + '/' + f.disc.max + '</p>';
     html += desgloseMaterias(f, R, w);
     openModal(html);
@@ -2566,8 +2600,8 @@
     return (enExamenes ? '<div style="margin-top:12px"></div>' : '<h2>Disciplina · ' + esc(p.nombre) + '</h2>') +
       '<div class="banner info small">Disciplina de <b>' + esc(p.nombre) + '</b>: puntos de 0 a ' + max + '. No es una materia aparte: cuenta ' + S.data.grupo.pesos.disciplina + '% dentro de la calificación de <b>cada</b> materia. Todos empiezan con ' + max + '; solo captura a quien le bajes puntos.</div>' +
       '<div class="row" style="margin-bottom:10px"><button class="btn" data-act="disc-todos">Poner ' + max + ' a los vacíos</button><button class="btn" data-act="pegar-abrir" data-tipo="disc">📋 Pegar lista</button></div>' +
-      '<div class="list">' + alumnosActivos().map(function (a) {
-        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" max="' + max + '" step="0.5" inputmode="decimal" data-input="disc" data-id="' + a.id + '" placeholder="' + max + '" value="' + esc(D.valores[a.id]) + '"></div>';
+      '<div class="list">' + alumnosVisibles().map(function (a) {
+        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><input type="number" min="0" max="' + max + '" step="0.5" inputmode="decimal" data-input="disc" data-id="' + a.id + '" placeholder="' + max + '" value="' + esc(D.valores[a.id]) + '"></div>';
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="disc-guardar">Guardar disciplina</button></div></div>';
   }
 
@@ -2595,14 +2629,17 @@
 
   function viewAlumnos() {
     var all = S.data.alumnos.slice().sort(function (a, b) { return a.num - b.num; });
-    var activos = all.filter(function (a) { return a.activo; });
+    var vv = vistaLista(alumnosActivos()), activos = vv.lista;
     var otros = all.filter(function (a) { return !a.activo; });
     var fila = function (a) {
-      return '<div class="item clickable" data-act="alumno-editar" data-id="' + a.id + '"><span class="num">' + (a.activo ? a.num : '') + '</span><div class="name">' + esc(a.nombre) +
+      return '<div class="item clickable" data-act="alumno-editar" data-id="' + a.id + '"><span class="num">' + (a.activo ? a.num : '') + '</span><div class="name">' + esc(nombreVis(a)) +
         (a.activo ? '' : '<small>' + ESTADO_ALUMNO[a.estado] + (a.fechaBaja ? ' · ' + esc(fmtDate(a.fechaBaja)) : '') + (a.nota ? ' · ' + esc(a.nota) : '') + '</small>') + '</div>' +
         (a.activo ? '' : '<span class="badge off">' + ESTADO_ALUMNO[a.estado] + '</span>') + '<span>›</span></div>';
     };
     return '<h2>Alumnos (' + activos.length + ' activos)</h2><p class="muted small">La lista se ordena sola por orden alfabético (apellido paterno, materno y nombre) cada vez que agregas o corriges un alumno.</p>' +
+      (activos.length > 1 ? '<div class="card stack"><b class="small">¿Cómo quieres ver la lista?</b>' + htmlSegmentos('orden-lista', 'Orden de la lista', ordenLista(), ORDENES_LISTA) +
+        '<p class="muted small" style="margin:0">' + (ordenLista() === 'num' ? 'Es el orden oficial de la lista.' : 'Solo cambia cómo se ve y el orden en que capturas y pegas; el número de lista, el nombre guardado y las exportaciones no cambian. Se recuerda en este dispositivo para este grupo.') + '</p>' +
+        (vv.ambiguos ? '<div class="banner info small" style="margin:0">' + plural(vv.ambiguos, 'nombre no se puede separar', 'nombres no se pueden separar') + ' con certeza (tres palabras, partículas como DE/LA…), así que se muestra como está guardado.</div>' : '') + '</div>' : '') +
       '<div class="list">' + (activos.length ? activos.map(fila).join('') : '<div class="item muted">Sin alumnos activos</div>') + '</div>' +
       (otros.length ? '<h3 style="margin-top:16px">Bajas y transferencias (' + otros.length + ')</h3><p class="muted small">Ya no aparecen en la lista ni en las calificaciones, pero su historial se conserva.</p><div class="list">' + otros.map(fila).join('') + '</div>' : '') +
       tarjetaAgregar();
@@ -2787,8 +2824,8 @@
     return '<h2>Calificaciones de la boleta · ' + esc(p.nombre) + '</h2>' +
       '<div class="banner info small">Escribe la calificación final de cada alumno tal como la entregaste (de 0 a 10, con decimales si los usaste). Esa es la que cuenta en ' + esc(p.nombre) + '; no se calcula con exámenes ni trabajos.</div>' +
       '<div class="chips" style="margin-bottom:10px">' + CAMPOS().map(function (c) { return '<button class="chip' + (c.id === campo ? ' active' : '') + '" data-act="carga-concepto" data-v="FINAL_' + c.id + '">' + esc(c.nombre) + '</button>'; }).join('') + '</div>' +
-      '<div class="list">' + alumnosActivos().map(function (a) {
-        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" max="10" step="0.1" inputmode="decimal" placeholder="—" data-input="carga" data-id="' + a.id + '" value="' + esc(C.valores[a.id]) + '"></div>';
+      '<div class="list">' + alumnosVisibles().map(function (a) {
+        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><input type="number" min="0" max="10" step="0.1" inputmode="decimal" placeholder="—" data-input="carga" data-id="' + a.id + '" value="' + esc(C.valores[a.id]) + '"></div>';
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="carga-guardar">Guardar ' + esc(campoNombre(campo)) + '</button></div></div>';
   }
   function viewCarga() {
@@ -2811,8 +2848,8 @@
       '<div class="card"><label class="field"><span>' + (C.concepto === 'ASIS' ? 'Días de clase registrados en la libreta' : 'Trabajos registrados en la libreta') + '</span><input type="number" min="0"' + (C.concepto === 'ASIS' ? ' max="' + diasLibretaMax(p) + '"' : '') + ' inputmode="numeric" data-input="carga-total" value="' + esc(C.total) + '"></label>' +
         (C.concepto === 'ASIS' ? '<p class="muted small" style="margin:6px 0 0">Máximo <b>' + diasLibretaMax(p) + '</b>: los días de clase de ' + esc(p.nombre) + ' que ya pasaron, sin contar los días sin clase ni los que ya registraste en la app.</p>' : '') + '</div>' +
       (C.concepto.indexOf('TRAB_') === 0 ? '<div class="row" style="margin-bottom:10px"><button class="btn" data-act="pegar-abrir" data-tipo="carga">📋 Pegar lista</button></div>' : '') +
-      '<div class="list">' + alumnosActivos().map(function (a) {
-        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(a.nombre) + '</div><input type="number" min="0" inputmode="decimal" data-input="carga" data-id="' + a.id + '" value="' + esc(C.valores[a.id]) + '"></div>';
+      '<div class="list">' + alumnosVisibles().map(function (a) {
+        return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><input type="number" min="0" inputmode="decimal" data-input="carga" data-id="' + a.id + '" value="' + esc(C.valores[a.id]) + '"></div>';
       }).join('') + '</div><div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="carga-guardar">Guardar totales</button></div></div>';
   }
 
@@ -3868,6 +3905,7 @@
         S.elegirFormato = false; S.data.grupo.formatoNombre = v; render(); return loadGroups().then(refresh);
       });
     },
+    'orden-lista': function (el) { guardarOrdenLista(el.dataset.v); render(); },
     'formato-cambiar': function () { S.elegirFormato = true; render(); },
     'formato-cancelar': function () { S.elegirFormato = false; render(); },
     'mat-quitar-nueva': function (el) { S.matEdit.splice(Number(el.dataset.i), 1); render(); },

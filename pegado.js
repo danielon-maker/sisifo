@@ -7,7 +7,8 @@
  */
 (function (root) {
   function norm(s) {
-    return String(s || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    // La Ñ se protege antes de quitar acentos: PEÑA no es PENA
+    return String(s || '').normalize('NFC').toUpperCase().replace(/Ñ/g, '\u0001').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\u0001/g, 'Ñ')
       .replace(/[^A-Z0-9Ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   var VACIO = /^(F|FALTO|FALTA|NP|SC|-|—|X)$/;
@@ -41,7 +42,7 @@
     var max = opts.max == null ? Infinity : Number(opts.max);
     var lineas = String(texto || '').replace(/\r/g, '').split('\n');
     while (lineas.length > alumnos.length && !lineas[lineas.length - 1].trim()) lineas.pop();
-    var res = { valores: {}, asignados: 0, problemas: [], modo: 'orden', bloqueado: false };
+    var res = { valores: {}, asignados: 0, problemas: [], modo: 'orden', bloqueado: false, previa: [] };
     var extra = lineas.length - alumnos.length;
     if (lineas.length < alumnos.length) res.problemas.push('Pegaste ' + lineas.length + ' renglones y hay ' + alumnos.length + ' alumnos (faltan ' + (alumnos.length - lineas.length) + '). Agrega los renglones que faltan, vacíos si no hay dato.');
     else if (extra > 0) res.problemas.push('Pegaste ' + lineas.length + ' renglones y hay ' + alumnos.length + ' alumnos (sobran ' + extra + '). Quita los renglones de más.');
@@ -57,13 +58,13 @@
       res.problemas.push('No se llenó nada para no mover valores a otro alumno. Corrige el texto y vuelve a revisar.');
       return res;
     }
-    alumnos.forEach(function (a, i) { var t = lineas[i].trim(); res.valores[a.id] = t ? numero(t) : ''; res.asignados++; });
+    alumnos.forEach(function (a, i) { var t = lineas[i].trim(); res.valores[a.id] = t ? numero(t) : ''; res.asignados++; res.previa.push({ renglon: i + 1, id: a.id, num: a.num, valor: res.valores[a.id] }); });
     return res;
   }
 
   /**
    * @param texto lo pegado
-   * @param alumnos activos [{id, num, nombre}] en orden de lista
+   * @param alumnos activos [{id, num, nombre}] en el orden en que se ven en pantalla (renglón 1 = el primero del arreglo)
    * @param opts { max, decimales }
    * @returns { valores: {alumnoId: number|''}, asignados, problemas: [string], modo }
    */
@@ -74,9 +75,10 @@
     var lineas = String(texto || '').replace(/\r/g, '').split('\n');
     while (lineas.length && !lineas[lineas.length - 1].trim()) lineas.pop();
     var porNombre = lineas.some(function (l) { return /[A-Za-zÀ-ÿ]{3,}/.test(l.replace(/\b(falt[oó]|falta)\b/ig, '')); });
-    var lista = alumnos.slice().sort(function (a, b) { return a.num - b.num; });
+    // El orden es el del arreglo recibido (el mismo que ve la maestra en pantalla); el número de lista sigue siendo a.num
+    var lista = alumnos.slice();
     var porNum = {}; lista.forEach(function (a) { porNum[a.num] = a; });
-    var res = { valores: {}, asignados: 0, problemas: [], modo: porNombre ? 'nombre' : 'orden' };
+    var res = { valores: {}, asignados: 0, problemas: [], modo: porNombre ? 'nombre' : 'orden', previa: [] };
     var usados = {};
 
     lineas.forEach(function (linea, i) {
@@ -111,6 +113,7 @@
       usados[alumno.id] = true;
       res.valores[alumno.id] = v;
       res.asignados++;
+      res.previa.push({ renglon: i + 1, id: alumno.id, num: alumno.num, valor: v });
     });
 
     if (res.modo === 'orden' && lineas.length && lineas.length < lista.length) {
