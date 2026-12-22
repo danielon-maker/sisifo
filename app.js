@@ -372,13 +372,14 @@
     var gid = S.grupoId;
     var pet = S.preGrupo && S.preGrupo.gid === gid ? S.preGrupo.p : api('getGroupData', { grupoId: gid });
     S.preGrupo = null;
+    var fresco = true;   // false si se muestra la copia guardada en el celular porque no hubo red: no es un refresco nuevo
     return pet.then(function (d) {
       DB.set(claveGrupo(gid), d).catch(function () {});
       ultimaCarga[gid] = Date.now();
       return d;
     }, function (e) {
       if (!esErrorRed(e)) throw e;
-      Q.sinRed = true;
+      Q.sinRed = true; fresco = false;
       return DB.get(claveGrupo(gid)).then(function (d) { if (!d) throw new Error('Sin conexión, y este grupo todavía no se ha abierto en este celular'); return d; });
     }).then(function (d) {
       if (gid !== S.grupoId) return false;
@@ -386,7 +387,7 @@
       S.loading = false;
       if (!silent) { S.asis = null; S.ex.key = null; S.disc.key = null; S.carga.key = null; }
       render();
-      return true;
+      return fresco;
     }).catch(function (e) { S.loading = false; toast(e.message, true); render(); return false; });
   }
 
@@ -1657,6 +1658,10 @@
       var orden = CAMPOS().map(function (m) { return m.id; }), i = orden.indexOf(c.materia);
       var sig = faltan.filter(function (m) { return orden.indexOf(m) > i; })[0] || faltan[0];
       guiaIrPaso(c.paso, sig);
+    } else if (c.paso === 'trab' && x && !x.hecho && x.pendientes && x.pendientes.length) {
+      // Total 0 (o sin trabajos aún): la guía sigue contando la materia como pendiente, así que no se manda a Inicio
+      S.carga.key = null; render();
+      toast('Guardaste 0 trabajos, así que la guía sigue marcando ' + (x.pendientes.length > 1 ? 'esas materias' : 'esa materia') + ' como pendiente. Pon cuántos trabajos dejaste en la libreta (más de 0) y vuelve a guardar.', true);
     } else guiaInicio();
     return true;
   }
