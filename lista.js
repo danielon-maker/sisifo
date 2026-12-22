@@ -201,10 +201,12 @@
       if (act[k]) it.dup = { tipo: 'activo', ref: act[k].nombre, num: act[k].num };
       else if (baja[k]) it.dup = { tipo: 'baja', ref: baja[k].nombre, estado: baja[k].estado };
       else if (vistos[k] != null) it.dup = { tipo: 'lote', ref: nombreFinal(items[vistos[k]], formato), linea: items[vistos[k]].linea };
-      if (vistos[k] == null) vistos[k] = i;
       // El «agregar de todos modos» vale solo para el mismo choque que la maestra vio; si cambió, hay que decidir otra vez
       if (it.dup) it.dup.firma = it.dup.tipo + '|' + clave(it.dup.ref) + '|' + (it.dup.num || '');
       if (it.forzar && (!it.dup || it.forzarFirma !== it.dup.firma)) it.forzar = false;
+      // Solo cuenta como «ya visto» un renglón que de verdad puede agregarse: si se quitó, no trae nombre o es un duplicado
+      // sin confirmar, el siguiente igual del lote ya no es «repetido» y queda disponible.
+      if (vistos[k] == null && !it.quitar && !it.sinNombre && (!it.dup || it.forzar)) vistos[k] = i;
     });
     return items;
   }
@@ -215,6 +217,10 @@
     if (it.dup && !it.forzar) return false;
     if (it.revisar && !it.conf) return false;
     return true;
+  }
+  /** ¿Hay decisiones o correcciones manuales que se perderían al reconstruir la vista previa? */
+  function hayDecisiones(items) {
+    return items.some(function (it) { return it.editado || it.conf || it.forzar || (it.quitar && !it.sinNombre); });
   }
   /** Resumen para la vista previa: cuántos se agregan, cuántos faltan por revisar o decidir y cuántos quedan fuera. */
   function resumen(items) {
@@ -282,6 +288,6 @@
   }
 
   var api = { clave: clave, limpiar: limpiar, partir: partir, leer: leer, preparar: preparar, construir: construir, marcarDuplicados: marcarDuplicados,
-    nombreFinal: nombreFinal, seAgrega: seAgrega, resumen: resumen, unidades: unidades, separar: separar, ordenarVista: ordenarVista };
+    nombreFinal: nombreFinal, seAgrega: seAgrega, resumen: resumen, unidades: unidades, hayDecisiones: hayDecisiones, separar: separar, ordenarVista: ordenarVista };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Lista = api;
 })(this);

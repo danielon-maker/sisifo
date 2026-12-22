@@ -2700,12 +2700,18 @@
   function listaPintarResumen() {
     var im = S.imp, r = Lista.resumen(im.items), b = document.getElementById('imp-guardar'), t = document.getElementById('imp-resumen');
     if (t) t.textContent = listaResumenTexto();
+    var bt = document.getElementById('imp-todos'); if (bt) bt.hidden = !r.porRevisar || im.guardando;
     if (b) { b.disabled = im.guardando || !r.agregar || r.porRevisar > 0; b.textContent = im.guardando ? 'Guardando…' : r.porRevisar ? 'Revisa los ' + r.porRevisar + ' marcados' : 'Agregar ' + plural(r.agregar, 'alumno', 'alumnos'); }
   }
   function listaPintarEstado(i) {
     var e = document.getElementById('imp-estado-' + i), h = listaEstadoHTML(S.imp.items[i], i);
     if (e && e.innerHTML !== conIconos(h)) e.innerHTML = h;
     listaPintarResumen();
+  }
+  /** Vuelve a comparar duplicados (quitar o confirmar un renglón puede liberar a otro igual) y repinta los estados. */
+  function listaRepintarTodo() {
+    var im = S.imp; Lista.marcarDuplicados(im.items, S.data.alumnos, im.est.formato);
+    im.items.forEach(function (x, j) { listaPintarEstado(j); });
   }
   function modalLista() {
     var im = S.imp, est = im.est, card = document.getElementById('modal-card'), y = card.scrollTop;
@@ -2727,7 +2733,7 @@
     h += '<label class="row small" style="gap:8px;margin:8px 0"><input type="checkbox" data-imp="enc"' + (est.encabezado ? ' checked' : '') + '><span>La primera fila es encabezado (no se agrega)</span></label>';
     if (!im.items.length) h += '<div class="banner warn small">No hay renglones con nombres. Revisa las columnas.</div>';
     h += '<div class="stack"><b id="imp-resumen" class="small" aria-live="polite">' + listaResumenTexto() + '</b>' +
-      '<button class="btn" data-act="lista-confirmar-todos">Marcar todos los renglones como revisados</button>' +
+      '<button class="btn" id="imp-todos" data-act="lista-confirmar-todos"' + (Lista.resumen(im.items).porRevisar ? '' : ' hidden') + '>Marcar todos los renglones como revisados</button>' +
       im.items.map(listaFilaHTML).join('') + '</div>' +
       '<div class="row" style="margin-top:12px"><button class="btn grow" data-act="cerrar-modal">Cancelar</button><button class="btn primary grow" id="imp-guardar" data-act="lista-guardar">Agregar</button></div>';
     openModal(h); listaPintarResumen(); card.scrollTop = y;
@@ -2741,20 +2747,25 @@
     if (im.gid !== S.grupoId) { S.imp = null; return; }
     if (im.guardando) { toast('Se está guardando la lista; espera un momento', true); modalLista(); return; }
     var i = Number(t.dataset.i), it = im.items[i];
-    if (k === 'rol') { im.est.roles[i] = t.value; listaRehacer(); modalLista(); }
-    else if (k === 'orden') { im.est.orden = t.value; listaRehacer(); modalLista(); }
-    else if (k === 'enc') { im.est.encabezado = t.checked; listaRehacer(); modalLista(); }
+    if (k === 'rol' || k === 'orden' || k === 'enc') {
+      var aplicar = function () { if (k === 'rol') im.est.roles[i] = t.value; else if (k === 'orden') im.est.orden = t.value; else im.est.encabezado = t.checked; listaRehacer(); modalLista(); };
+      if (!Lista.hayDecisiones(im.items)) return aplicar();
+      // Reconstruir borra lo corregido o decidido a mano: se pide confirmar y Cancelar deja todo como estaba
+      Dlg.confirmar({ titulo: '¿Rehacer la vista previa?', texto: 'Ya corregiste o decidiste renglones. Si cambias esto, se vuelven a armar y se pierde lo que hiciste a mano.', no: 'Cancelar', si: 'Rehacer', peligro: true }).then(function (ok) {
+        if (S.imp !== im || im.guardando) return;
+        if (ok) aplicar(); else modalLista();
+      });
+    }
     else if (k === 'conf') { it.conf = t.checked; listaPintarEstado(i); }
-    else if (k === 'forzar') { it.forzar = t.checked; it.forzarFirma = t.checked && it.dup ? it.dup.firma : null; listaPintarEstado(i); }
-    else if (k === 'agregar') { it.quitar = !t.checked; listaPintarResumen(); }
+    else if (k === 'forzar') { it.forzar = t.checked; it.forzarFirma = t.checked && it.dup ? it.dup.firma : null; listaRepintarTodo(); }
+    else if (k === 'agregar') { it.quitar = !t.checked; listaRepintarTodo(); }
     else if (k === 'texto' || k === 'ap' || k === 'nom') {
       var r = Lista.limpiar(t.value.replace(/,/g, ' '));
       if (r.quitados.length) { toast('Los nombres solo pueden llevar letras', true); }
-      t.value = r.txt; it[k] = r.txt; it.sinNombre = !/[A-Za-zÀ-ÖØ-öø-ÿ]/.test(it.simple ? it.texto : it.ap + it.nom);
+      t.value = r.txt; it[k] = r.txt; it.editado = true; it.sinNombre = !/[A-Za-zÀ-ÖØ-öø-ÿ]/.test(it.simple ? it.texto : it.ap + it.nom);
       if (it.revisar) it.conf = true; // corregirlo a mano cuenta como revisado
       if (!it.sinNombre && it.quitar && !it.dup) it.quitar = false;
-      Lista.marcarDuplicados(im.items, S.data.alumnos, im.est.formato);
-      im.items.forEach(function (x, j) { listaPintarEstado(j); });
+      listaRepintarTodo();
     }
   });
 
@@ -3714,7 +3725,7 @@
     },
     'lista-confirmar-todos': function () {
       if (!S.imp || S.imp.guardando) return;
-      S.imp.items.forEach(function (it) { if (it.revisar && !it.dup && !it.sinNombre) it.conf = true; });
+      S.imp.items.forEach(function (it) { if (it.revisar && !it.sinNombre && !(it.dup && !it.forzar)) it.conf = true; });
       modalLista();
     },
     'lista-guardar': function (el) {
