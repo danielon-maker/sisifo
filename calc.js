@@ -22,10 +22,14 @@
 
   /** Índices rápidos sobre los datos crudos del grupo. */
   function indexar(d) {
-    var ix = { sinClase: {}, asis: {}, entregas: {}, resultados: {}, disciplina: {}, carga: {}, puntos: {} };
+    var ix = { sinClase: {}, asis: {}, entregas: {}, resultados: {}, disciplina: {}, carga: {}, puntos: {}, boleta: {} };
     (d.puntos || []).forEach(function (r) {
       var k = r[0] + '|' + r[1] + '|' + (r[2] || '');
       (ix.puntos[k] = ix.puntos[k] || {})[r[3]] = r[4];
+    });
+    (d.boleta || []).forEach(function (r) {
+      var k = r[0] + '|' + r[1] + '|' + r[2];
+      ix.boleta[k] = { nota: r[3] == null || r[3] === '' ? null : Number(r[3]), obs: r[4] || '' };
     });
     d.diasSinClase.forEach(function (x) { ix.sinClase[x.fecha] = x.motivo || 'Sin clase'; });
     d.asistencia.forEach(function (r) { (ix.asis[r[0]] = ix.asis[r[0]] || {})[r[1]] = r[2]; });
@@ -99,6 +103,7 @@
     var extraConDatos = {};
     Object.keys(ix.puntos).forEach(function (k) { var x = k.split('|'); if (x[0] === p.id) extraConDatos[x[1] + '|' + x[2]] = true; });
 
+    var hayBoleta = false, hayObs = false;
     var activos = d.alumnos.filter(function (a) { return a.activo; });
     var filas = activos.map(function (al) {
       // A cada alumno solo le cuentan los días en que tiene lista (si llegó a mitad del trimestre, los de antes no)
@@ -114,7 +119,7 @@
       var rDisc = (puntos == null ? dmax : puntos) / dmax;
 
       var campos = {};
-      var suma = 0, n = 0;
+      var suma = 0, n = 0, sumaOf = 0, nOf = 0, sinCerrar = 0;
       CAMPOS.forEach(function (c) {
         var pc = porCampo[c.id];
         // Solo cuentan las actividades que tienen registro de este alumno (las de antes de que llegara, no).
@@ -153,6 +158,10 @@
         // Calificación de la boleta capturada a mano (trimestre que ya pasó y del que solo se tiene el final): manda.
         var vf = pc.final[al.id], hayFinal = vf != null && vf !== '';
         var cal = hayFinal ? Number(vf) : sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
+        var bol = ix.boleta[p.id + '|' + al.id + '|' + c.id] || null;
+        var nota = bol && bol.nota != null && !isNaN(bol.nota) ? bol.nota : null;
+        if (bol && bol.obs) hayObs = true;
+        if (nota != null) hayBoleta = true;
         var faltan = [];
         if (!cuenta.examen) faltan.push('examen');
         if (!cuenta.trabajos) faltan.push('trabajos');
@@ -166,24 +175,33 @@
           // parcial: a la calificación todavía le faltan partes (sin examen, sin trabajos o sin lista)
           parcial: !hayFinal && cal != null && faltan.length > 0, faltan: hayFinal ? [] : faltan,
           final: hayFinal,
-          cal: cal
+          cal: cal,
+          // Cierre de boleta: la entera que eligió la maestra es la oficial; el decimal queda de referencia.
+          boleta: nota, obs: bol ? bol.obs : '', oficial: nota != null ? nota : null,
+          pendiente: nota == null && cal != null
         };
         if (cal != null) { suma += cal; n++; }
+        if (nota != null) { sumaOf += nota; nOf++; }
+        if (cal != null && nota == null) sinCerrar++;
       });
       return {
         alumno: al,
         asis: { asistio: asistio, posibles: posAl },
         disc: { puntos: puntos == null ? null : puntos, efectivos: puntos == null ? dmax : puntos, max: dmax },
         campos: campos,
-        promedio: n ? suma / n : null
+        promedio: n ? suma / n : null,
+        // Promedio de boleta: solo cuando todas sus materias calificadas ya tienen su entera
+        promedioOficial: nOf && !sinCerrar ? sumaOf / nOf : null
       };
     });
 
     var resumen = {};
-    CAMPOS.forEach(function (c) { resumen[c.id] = distribucion(filas.map(function (f) { return f.campos[c.id].cal; })); });
-    resumen.PROM = distribucion(filas.map(function (f) { return f.promedio; }));
+    // Con la boleta cerrada cuenta la entera oficial; si no, el decimal.
+    var vis = function (x) { return x.oficial != null ? x.oficial : x.cal; };
+    CAMPOS.forEach(function (c) { resumen[c.id] = distribucion(filas.map(function (f) { return vis(f.campos[c.id]); })); });
+    resumen.PROM = distribucion(filas.map(function (f) { return f.promedioOficial != null ? f.promedioOficial : f.promedio; }));
 
-    return { campos: CAMPOS, conceptos: EXTRAS, periodo: p, dias: dias, posiblesAsis: posiblesAsis, porCampo: porCampo, alumnos: filas, resumen: resumen };
+    return { campos: CAMPOS, conceptos: EXTRAS, periodo: p, dias: dias, posiblesAsis: posiblesAsis, hayBoleta: hayBoleta, hayObs: hayObs, porCampo: porCampo, alumnos: filas, resumen: resumen };
   }
 
   /** Redondeo a un decimal, el mismo que se muestra en pantalla. */
@@ -249,7 +267,7 @@
     R.alumnos.forEach(function (f) {
       var m = [], grave = 0;
       if (f.promedio != null && redondear(f.promedio) < UMBRALES.promedio) { m.push({ t: 'Promedio ' + f1(f.promedio), g: true }); grave++; }
-      var bajas = R.campos.filter(function (c) { var v = f.campos[c.id].cal; return v != null && redondear(v) < UMBRALES.materia; });
+      var bajas = R.campos.filter(function (c) { var x = f.campos[c.id], v = x.oficial != null ? x.oficial : x.cal; return v != null && redondear(v) < UMBRALES.materia; });
       if (bajas.length) { m.push({ t: 'Menos de ' + UMBRALES.materia + ' en ' + bajas.map(function (c) { return c.nombre; }).join(', '), g: true }); grave++; }
       if (f.asis.posibles >= UMBRALES.diasMinimos && f.asis.asistio / f.asis.posibles < UMBRALES.asistencia) m.push({ t: 'Asistencia ' + Math.round(f.asis.asistio / f.asis.posibles * 100) + '%' });
       var h = 0, pos = 0;
@@ -287,7 +305,11 @@
     return m;
   }
 
-  var api = { riesgo: riesgo, UMBRALES: UMBRALES, campos: campos, conceptos: conceptos, aplicaEn: aplicaEn, resumenAlumno: resumenAlumno, calcular: calcular, distribucion: distribucion, resultadosExamen: resultadosExamen,
+  /** Calificación mínima de la boleta (SEP): 6 en 1.° y 2.°, 5 de 3.° a 6.°. */
+  function minBoleta(grado) { var g = parseInt(grado, 10); return g === 1 || g === 2 ? 6 : 5; }
+  function escalaBoleta(grado) { var o = []; for (var n = minBoleta(grado); n <= 10; n++) o.push(n); return o; }
+
+  var api = { minBoleta: minBoleta, escalaBoleta: escalaBoleta, riesgo: riesgo, UMBRALES: UMBRALES, campos: campos, conceptos: conceptos, aplicaEn: aplicaEn, resumenAlumno: resumenAlumno, calcular: calcular, distribucion: distribucion, resultadosExamen: resultadosExamen,
     asistenciasPeriodo: asistenciasPeriodo, redondear: redondear, indexar: indexar, examenDe: examenDe, periodoDiag: periodoDiag, tieneDiagPropio: tieneDiagPropio };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Calc = api;
 })(this);

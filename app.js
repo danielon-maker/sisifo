@@ -243,6 +243,16 @@
   function fmt1(n) { return n == null || isNaN(n) ? '—' : (Math.round(n * 10) / 10).toFixed(1); }
   function nivel(c) { if (c == null) return ''; c = Calc.redondear(c); return c < 6.5 ? 'g-bajo' : c < 9 ? 'g-medio' : 'g-alto'; } // mismo número que se muestra
   function gradeHtml(c) { return '<span class="g ' + nivel(c) + '">' + fmt1(c) + '</span>'; }
+  /** Calificación de boleta: la entera es la oficial y el decimal queda chico de referencia; sin cerrar, el decimal y «pendiente».
+   *  La etiqueta «pendiente» solo sale cuando el trimestre ya tiene alguna boleta cerrada (para no llenar de avisos a quien no la usa). */
+  function boletaHtml(x, hay) {
+    if (x.oficial != null) return '<span class="g ' + nivel(x.oficial) + '">' + x.oficial + '</span>' + (x.cal != null ? '<small class="ref-dec" title="Calculado">' + fmt1(x.cal) + '</small>' : '');
+    return gradeHtml(x.cal) + (hay && x.cal != null ? '<small class="pend">pendiente</small>' : '');
+  }
+  function promBoletaHtml(f, hay) {
+    if (f.promedioOficial != null) return '<span class="g ' + nivel(f.promedioOficial) + '">' + fmt1(f.promedioOficial) + '</span>' + (f.promedio != null ? '<small class="ref-dec" title="Calculado">' + fmt1(f.promedio) + '</small>' : '');
+    return gradeHtml(f.promedio) + (hay && f.promedio != null ? '<small class="pend">pendiente</small>' : '');
+  }
   function campoNombre(id) { var c = CAMPOS().filter(function (x) { return x.id === id; })[0]; return c ? c.nombre : ''; }
   function alumnosActivos() { return S.data ? S.data.alumnos.filter(function (a) { return a.activo; }) : []; }
 
@@ -464,6 +474,7 @@
 
   function ponerDatos(d, gid) {
     Q.version++;
+    if (!d.boleta) d.boleta = [];   // servidores o copias guardadas anteriores al cierre de boleta
     S.data = aplicarCola(d, gid);
     if (!S.periodoId || !d.periodos.some(function (p) { return p.id === S.periodoId; })) {
       var iniciados = d.periodos.filter(function (x) { return x.inicio <= today(); });
@@ -589,6 +600,11 @@
     saveDisciplina: function (d, p) {
       d.disciplina = d.disciplina.filter(function (r) { return r[0] !== p.periodoId; })
         .concat(p.registros.filter(function (r) { return r.puntos != null; }).map(function (r) { return [p.periodoId, r.alumnoId, r.puntos]; }));
+    },
+    saveBoleta: function (d, p) {
+      var ids = {}; p.registros.forEach(function (r) { ids[r.alumnoId + '|' + r.campo] = 1; });
+      d.boleta = (d.boleta || []).filter(function (r) { return !(r[0] === p.periodoId && ids[r[1] + '|' + r[2]]); })
+        .concat(p.registros.filter(function (r) { return r.nota != null || r.observacion; }).map(function (r) { return [p.periodoId, r.alumnoId, r.campo, r.nota == null ? null : r.nota, r.observacion || '']; }));
     },
     savePuntos: function (d, p) {
       var m = p.materia || '';
@@ -1363,7 +1379,7 @@
   // y se evita mandar capturas que el servidor va a rechazar. Leer y descargar nunca se bloquea.
   var ESCRITURAS_CON_LICENCIA = ['saveAttendance', 'setDaySinClase', 'saveActivity', 'deleteActivity', 'saveEntregas', 'saveExam', 'deleteExam',
     'saveDisciplina', 'saveCarga', 'savePuntos', 'saveSuplencia', 'solicitarEscuela', 'saveGroup', 'saveStudents', 'saveMaterias',
-    'deleteMateria', 'savePeriodos', 'saveGroupSettings', 'deleteConcepto', 'applySepCalendar'];
+    'deleteMateria', 'savePeriodos', 'saveGroupSettings', 'deleteConcepto', 'applySepCalendar', 'saveBoleta'];
   function acceso() { return (S.user && S.user.acceso) || { nivel: 'completo', origen: '' }; }
   function enLectura() { return acceso().nivel === 'lectura'; }
   function marcarLectura() {
@@ -2126,14 +2142,15 @@
     if (!p) return '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
     var R = Calc.calcular(S.data, p.id);
     var w = S.data.grupo.pesos;
-    var especiales = ['TODOS', 'GRAF', 'RIESGO'];
+    var especiales = ['TODOS', 'GRAF', 'RIESGO', 'BOLETA'];
     var tab = especiales.indexOf(S.cal.tab) >= 0 ? S.cal.tab : (campoValido(S.cal.tab) === S.cal.tab ? S.cal.tab : 'TODOS');
     var enRiesgo = Calc.riesgo(S.data, p.id);
     var html = '<div class="chips" style="margin-bottom:8px"><button class="chip' + (tab === 'TODOS' ? ' active' : '') + '" data-act="cal-tab" data-v="TODOS">Resumen</button>' +
       '<button class="chip' + (tab === 'RIESGO' ? ' active' : '') + '" data-act="cal-tab" data-v="RIESGO">⚠️ En riesgo (' + enRiesgo.length + ')</button>' +
-      '<button class="chip' + (tab === 'GRAF' ? ' active' : '') + '" data-act="cal-tab" data-v="GRAF">📊 Gráficas</button></div>' +
+      '<button class="chip' + (tab === 'GRAF' ? ' active' : '') + '" data-act="cal-tab" data-v="GRAF">📊 Gráficas</button>' +
+      '<button class="chip' + (tab === 'BOLETA' ? ' active' : '') + '" data-act="cal-tab" data-v="BOLETA">🎓 Cierre de boleta</button></div>' +
       '<div class="chips" style="margin-bottom:10px">' + CAMPOS().map(function (c) { return '<button class="chip' + (tab === c.id ? ' active' : '') + '" data-act="cal-tab" data-v="' + c.id + '">' + c.nombre + '</button>'; }).join('') + '</div>';
-    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="grow">' + (tab === 'GRAF' ? '' : '<b>Resumen</b> ' + ayuda('Toca a un alumno para ver su resumen completo.', 'Resumen')) + '</span>' +
+    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="grow">' + (tab === 'GRAF' || tab === 'BOLETA' ? '' : '<b>Resumen</b> ' + ayuda('Toca a un alumno para ver su resumen completo.', 'Resumen')) + '</span>' +
       '<button class="icon-btn info-btn' + (S.cal.info ? ' active' : '') + '" data-act="cal-info" title="Cómo se calcula" aria-label="Cómo se calcula">ⓘ</button></div>';
     if (S.cal.info) {
       html += '<div class="card small" style="padding:10px 12px"><b>' + esc(p.nombre) + '</b> · ' + R.posiblesAsis + ' días de clase<br>' +
@@ -2150,6 +2167,7 @@
       if (falta) html += '<div class="banner warn small">Falta capturar <b>' + esc(k.nombre) + '</b> (' + falta + ' ' + (k.tipo === 'materia' ? 'calificaciones' : 'en total') + '; cuentan como 0).' + (puede('examenes') ? ' <a href="#" data-act="ir-concepto" data-v="' + esc(k.clave) + '">Capturar</a>' : '') + '</div>';
     });
 
+    if (tab === 'BOLETA') return html + viewBoleta(R, p);
     if (tab === 'RIESGO') return html + viewRiesgo(enRiesgo, p);
     if (tab === 'GRAF') return html + viewGraficas(R, p);
     if (tab === 'TODOS') {
@@ -2158,8 +2176,8 @@
         filasVisibles(R.alumnos).map(function (f) {
           var dp = f.disc.puntos;
           return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(nombreVis(f.alumno)) + '</td>' +
-            CAMPOS().map(function (c) { var x = f.campos[c.id]; return '<td>' + gradeHtml(x.cal) + (x.parcial ? '<sup class="muted" title="Parcial: falta ' + x.faltan.join(', ') + '">*</sup>' : '') + '</td>'; }).join('') +
-            '<td><span class="g ' + nivel(f.disc.efectivos / f.disc.max * 10) + '">' + f.disc.efectivos + '</span></td><td>' + gradeHtml(f.promedio) + '</td></tr>';
+            CAMPOS().map(function (c) { var x = f.campos[c.id]; return '<td>' + boletaHtml(x, R.hayBoleta) + (x.parcial && x.oficial == null ? '<sup class="muted" title="Parcial: falta ' + x.faltan.join(', ') + '">*</sup>' : '') + '</td>'; }).join('') +
+            '<td><span class="g ' + nivel(f.disc.efectivos / f.disc.max * 10) + '">' + f.disc.efectivos + '</span></td><td>' + promBoletaHtml(f, R.hayBoleta) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     } else {
       var pc = R.porCampo[tab];
@@ -2168,7 +2186,7 @@
         filasVisibles(R.alumnos).map(function (f) {
           var c = f.campos[tab];
           return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(nombreVis(f.alumno)) + '</td><td>' + (c.examen.aciertos == null ? 'Faltó' : c.examen.aciertos) + '</td><td>' + fmt1(c.trabajos.hechos).replace('.0', '') + '</td><td>' + f.asis.asistio + '</td><td>' + f.disc.efectivos + '</td>' +
-            conceptosDe(tab).map(function (k) { var e = c.extras[k.clave]; return '<td>' + (e.valor == null ? '—' : e.valor) + '</td>'; }).join('') + '<td>' + gradeHtml(c.cal) + '</td></tr>';
+            conceptosDe(tab).map(function (k) { var e = c.extras[k.clave]; return '<td>' + (e.valor == null ? '—' : e.valor) + '</td>'; }).join('') + '<td>' + boletaHtml(c, R.hayBoleta) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
 
@@ -2179,6 +2197,39 @@
       }).join('') + '</tbody></table></div>';
     if (puede('descargar')) html += '<div style="margin-top:14px" class="row"><button class="btn primary grow" data-act="exportar">⬇ Descargar Excel</button></div>';
     return html;
+  }
+
+  // ----- Cierre de boleta -----
+  function viewBoleta(R, p) {
+    var campos = CAMPOS();
+    var B = S.cal.bol || (S.cal.bol = { campo: null, key: null, v: {} });
+    if (!B.campo || !campos.some(function (c) { return c.id === B.campo; })) { B.campo = campos[0] ? campos[0].id : null; B.key = null; }
+    if (!B.campo) return '<div class="banner warn">Primero elige las materias del grupo en Más.</div>';
+    var key = S.grupoId + '|' + p.id + '|' + B.campo + '|' + S.data.boleta.length;
+    if (B.key && B.key !== key && S.dirty && B.key.indexOf(S.grupoId + '|' + p.id + '|' + B.campo + '|') === 0) B.key = key;
+    if (B.key !== key) {
+      var ix = Calc.indexar(S.data);
+      B.v = {};
+      alumnosActivos().forEach(function (a) { var r = ix.boleta[p.id + '|' + a.id + '|' + B.campo]; B.v[a.id] = { nota: r && r.nota != null ? String(r.nota) : '', obs: r ? r.obs : '' }; });
+      B.key = key; S.dirty = false;
+    }
+    var grado = S.data.grupo.grado, esc6 = Calc.escalaBoleta(grado);
+    var porId = {}; R.alumnos.forEach(function (f) { porId[f.alumno.id] = f; });
+    var cerradas = 0, total = 0;
+    alumnosVisibles().forEach(function (a) { var f = porId[a.id]; if (f && f.campos[B.campo].cal != null) { total++; if (B.v[a.id] && B.v[a.id].nota !== '') cerradas++; } });
+    return '<div class="row nowrap" style="margin-bottom:6px"><b class="grow">Cierre de boleta · ' + esc(p.nombre) + '</b>' +
+        ayuda('Elige la calificación entera que va en la boleta (de ' + esc6[0] + ' a 10' + (grado ? ' en ' + esc(grado) + '.°' : '') + '). Debajo de cada nombre ves la calculada con decimales, que queda de referencia. Mientras no elijas la entera, el resumen, el PDF y el Excel muestran el decimal como «pendiente». Las observaciones son para las familias.', 'Cierre de boleta') + '</div>' +
+      '<div class="chips" style="margin-bottom:10px">' + campos.map(function (c) { return '<button class="chip' + (c.id === B.campo ? ' active' : '') + '" data-act="bol-campo" data-v="' + esc(c.id) + '">' + esc(c.nombre) + '</button>'; }).join('') + '</div>' +
+      '<div class="muted small bol-avance" style="margin-bottom:8px">Cerradas: <b>' + cerradas + '</b> de ' + total + '</div>' +
+      '<div class="list">' + alumnosVisibles().map(function (a) {
+        var f = porId[a.id], x = f ? f.campos[B.campo] : null, v = B.v[a.id] || { nota: '', obs: '' };
+        return '<div class="item bol-item"><div class="row nowrap"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) +
+          '<small>' + (x && x.cal != null ? 'Calculada: <b>' + fmt1(x.cal) + '</b>' : 'Sin calificación calculada') + '</small></div>' +
+          '<select class="bol-nota" data-input="bol-nota" data-id="' + a.id + '" aria-label="Calificación de boleta de ' + esc(a.nombre) + '"><option value="">—</option>' +
+          esc6.map(function (n) { return '<option value="' + n + '"' + (String(n) === String(v.nota) ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>' +
+          '<input type="text" class="bol-obs" maxlength="300" data-input="bol-obs" data-id="' + a.id + '" placeholder="Observaciones para la familia (opcional)" aria-label="Observaciones de ' + esc(a.nombre) + '" value="' + esc(v.obs) + '"></div>';
+      }).join('') + '</div>' +
+      '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="bol-guardar">Guardar ' + esc(campoNombre(B.campo)) + '</button></div></div>';
   }
 
   function viewRiesgo(lista, p) {
@@ -2402,9 +2453,14 @@
     pdf.setFont('helvetica', 'bold'); pdf.text(recortar('Periodo: ' + d.periodo, CW), M, y); y += 4;
     pdf.setLineWidth(0.5); pdf.line(M, y, PW - M, y); y += 7;
 
+    // Observaciones para la familia (máx. 8 renglones; si no caben, termina en «...»)
+    var lineasObs = [];
+    (d.obs || []).forEach(function (o) { pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5); lineasObs = lineasObs.concat(pdf.splitTextToSize(limpio(o.campo + ': ' + o.texto), CW)); });
+    if (lineasObs.length > 8) { lineasObs = lineasObs.slice(0, 8); lineasObs[7] = recortar(lineasObs[7] + ' ...', CW); }
+    var altoObs = lineasObs.length ? lineasObs.length * 4.2 + 12 : 0;
     // Espacio para la asistencia y el pie (se reserva primero) y el resto es de la tabla
     var altoAsis = 30, altoPie = 10;
-    var libre = PH - M - altoPie - altoAsis - y;
+    var libre = PH - M - altoPie - altoAsis - altoObs - y;
     var n = d.campos.length, filaProm = 1, minFila = 5.5, maxFila = 10;
     var rh = Math.min(maxFila, libre / (n + 1 + filaProm));
     var omitidos = 0, visibles = d.campos;
@@ -2416,7 +2472,7 @@
     var fs = Math.max(8, Math.min(12, rh * 1.35)); // pt
     var colCal = 34, colNom = CW - colCal - 4;
     pdf.setFont('helvetica', 'bold'); pdf.setFontSize(fs);
-    pdf.text('Campo formativo / materia', M + 2, y + rh * 0.68); pdf.text('Calificación', PW - M - 2, y + rh * 0.68, { align: 'right' });
+    pdf.text('Campo formativo / materia', M + 2, y + rh * 0.68); pdf.text(d.hayBoleta ? 'Calificación de boleta' : 'Calificación', PW - M - 2, y + rh * 0.68, { align: 'right' });
     pdf.setLineWidth(0.3); pdf.line(M, y + rh, PW - M, y + rh); y += rh;
     var fmt = function (v) { return v == null || isNaN(v) ? 'Sin calificar' : (Math.round(v * 10) / 10).toFixed(1); };
     visibles.forEach(function (c) {
@@ -2424,8 +2480,14 @@
       var nom = limpio(c.largo || c.nombre);
       if (ancho(nom) > colNom) nom = limpio(c.nombre); // si no cabe el nombre completo, el corto
       pdf.text(recortar(nom, colNom), M + 2, y + rh * 0.68);
-      pdf.setFont('helvetica', c.cal == null ? 'normal' : 'bold');
-      pdf.text(fmt(c.cal), PW - M - 2, y + rh * 0.68, { align: 'right' });
+      if (c.of != null) {
+        // Cerrada: la entera es la oficial; el decimal va chico, de referencia
+        pdf.setFont('helvetica', 'bold'); pdf.text(String(c.of), PW - M - 2, y + rh * 0.68, { align: 'right' });
+        if (c.cal != null) { var wOf = pdf.getTextWidth(String(c.of)); pdf.setFont('helvetica', 'normal'); pdf.setFontSize(Math.max(6.5, fs - 3)); pdf.text('calculada ' + fmt(c.cal), PW - M - 2 - wOf - 2, y + rh * 0.68, { align: 'right' }); pdf.setFontSize(fs); }
+      } else {
+        pdf.setFont('helvetica', c.cal == null ? 'normal' : 'bold');
+        pdf.text(fmt(c.cal) + (d.hayBoleta && c.cal != null ? ' (pendiente)' : ''), PW - M - 2, y + rh * 0.68, { align: 'right' });
+      }
       pdf.setLineWidth(0.1); pdf.line(M, y + rh, PW - M, y + rh); y += rh;
     });
     if (omitidos) {
@@ -2434,7 +2496,8 @@
     }
     pdf.setLineWidth(0.5); pdf.line(M, y, PW - M, y);
     pdf.setFont('helvetica', 'bold'); pdf.setFontSize(fs + 1);
-    pdf.text('Promedio del periodo', M + 2, y + rh * 0.72); pdf.text(fmt(d.promedio), PW - M - 2, y + rh * 0.72, { align: 'right' });
+    pdf.text('Promedio del periodo', M + 2, y + rh * 0.72);
+    pdf.text(d.promedioOf != null ? fmt(d.promedioOf) : fmt(d.promedio) + (d.hayBoleta && d.promedio != null ? ' (pendiente)' : ''), PW - M - 2, y + rh * 0.72, { align: 'right' });
     y += rh + 1; pdf.setLineWidth(0.5); pdf.line(M, y, PW - M, y); y += 9;
 
     pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.text('Asistencia', M, y); y += 6;
@@ -2444,6 +2507,11 @@
       pdf.text('Faltas: ' + d.faltas + '    Retardos: ' + d.retardos + '    Justificadas: ' + d.justificadas, M, y);
     } else {
       pdf.text('Sin días de clase registrados en este periodo.', M, y);
+    }
+    if (lineasObs.length) {
+      y += 9; pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.text('Observaciones', M, y); y += 5.5;
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9.5);
+      lineasObs.forEach(function (l, i) { pdf.text(l, M, y + i * 4.2); });
     }
     pdf.setFontSize(8); pdf.setTextColor(90);
     pdf.text('Generado con Sísifo (app.sisifo.mx) · ' + limpio(d.fecha || ''), M, PH - M);
@@ -2463,8 +2531,10 @@
     var hoy = new Date();
     var info = {
       nombre: a.nombre, grupo: S.data.grupo.nombre, escuela: S.data.escuela ? S.data.escuela.nombre : '', ciclo: S.data.grupo.ciclo || '', periodo: p.nombre,
-      campos: CAMPOS().map(function (c) { return { nombre: c.nombre, largo: c.largo, cal: f.campos[c.id] ? f.campos[c.id].cal : null }; }),
-      promedio: f.promedio, asis: f.asis, faltas: Z.faltas.length, retardos: Z.retardos.length, justificadas: Z.justificadas.length,
+      campos: CAMPOS().map(function (c) { var x = f.campos[c.id]; return { nombre: c.nombre, largo: c.largo, cal: x ? x.cal : null, of: x ? x.oficial : null }; }),
+      hayBoleta: Z.actual.R.hayBoleta,
+      obs: CAMPOS().filter(function (c) { return f.campos[c.id] && f.campos[c.id].obs; }).map(function (c) { return { campo: c.nombre, texto: f.campos[c.id].obs }; }),
+      promedio: f.promedio, promedioOf: f.promedioOficial, asis: f.asis, faltas: Z.faltas.length, retardos: Z.retardos.length, justificadas: Z.justificadas.length,
       fecha: hoy.getDate() + '/' + (hoy.getMonth() + 1) + '/' + hoy.getFullYear()
     };
     cargarScript('vendor/jspdf.umd.min.js', 'jspdf').then(function () {
@@ -2495,12 +2565,15 @@
     var pers = Z.porPeriodo;
     html += '<h3>Calificaciones por trimestre</h3><div class="table-wrap"><table><thead><tr><th class="left">Materia</th>' + pers.map(function (x) { return '<th>' + esc(x.periodo.nombre) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       CAMPOS().map(function (c) {
-        return '<tr><td class="left">' + esc(c.nombre) + '</td>' + pers.map(function (x) { return '<td>' + (x.fila ? gradeHtml(x.fila.campos[c.id].cal) : '—') + '</td>'; }).join('') + '</tr>';
+        return '<tr><td class="left">' + esc(c.nombre) + '</td>' + pers.map(function (x) { return '<td>' + (x.fila ? boletaHtml(x.fila.campos[c.id], x.R.hayBoleta) : '—') + '</td>'; }).join('') + '</tr>';
       }).join('') +
-      '<tr><td class="left"><b>Promedio</b></td>' + pers.map(function (x) { return '<td>' + (x.fila ? gradeHtml(x.fila.promedio) : '—') + '</td>'; }).join('') + '</tr></tbody></table></div>';
+      '<tr><td class="left"><b>Promedio</b></td>' + pers.map(function (x) { return '<td>' + (x.fila ? promBoletaHtml(x.fila, x.R.hayBoleta) : '—') + '</td>'; }).join('') + '</tr></tbody></table></div>';
 
     if (!p || !Z.actual || !Z.actual.fila) return html;
     var Ra = Z.actual.R;
+    var obsA = CAMPOS().filter(function (c) { return Z.actual.fila.campos[c.id].obs; });
+    if (obsA.length) html += '<div class="card stack" style="margin-top:12px"><h3 style="margin:0">Observaciones para la familia · ' + esc(p.nombre) + '</h3>' +
+      obsA.map(function (c) { return '<div class="small"><b>' + esc(c.nombre) + ':</b> ' + esc(Z.actual.fila.campos[c.id].obs) + '</div>'; }).join('') + '</div>';
     html += '<div class="card" style="margin-top:12px"><h3>Comparado con el grupo · ' + esc(p.nombre) + '</h3>' + Graficas.barrasH({
       titulo: 'Alumno contra promedio del grupo', max: 10, umbral: 6.5,
       categorias: CAMPOS().map(function (c) { return c.nombre; }),
@@ -3521,8 +3594,16 @@
       var colsAlumno = [{ t: '#', w: 5, tipo: 'entero' }, { t: 'ALUMNO', w: 34, tipo: 'texto' }];
 
       // Resumen
-      var colsRes = colsAlumno.concat(CAMPOS().map(function (c) { return { t: c.largo, w: 15, tipo: 'cal' }; })).concat([{ t: 'PROMEDIO', w: 12, tipo: 'cal', fuerte: true }]);
-      var filasRes = R.alumnos.map(function (f) { return [f.alumno.num, f.alumno.nombre].concat(CAMPOS().map(function (c) { return r2(f.campos[c.id].cal); })).concat([r2(f.promedio)]); });
+      // Con boleta cerrada: la entera es la oficial (columna principal) y el decimal queda de referencia; sin cerrar, «pendiente».
+      var hb = R.hayBoleta;
+      var colsRes = colsAlumno.concat([].concat.apply([], CAMPOS().map(function (c) { return hb ? [{ t: c.largo + '\nBOLETA', w: 14, tipo: 'cal' }, { t: c.largo + '\nCALCULADA', w: 12, tipo: 'num' }] : [{ t: c.largo, w: 15, tipo: 'cal' }]; })))
+        .concat(hb ? [{ t: 'PROMEDIO\nBOLETA', w: 12, tipo: 'cal', fuerte: true }, { t: 'PROMEDIO\nCALCULADO', w: 12, tipo: 'num' }] : [{ t: 'PROMEDIO', w: 12, tipo: 'cal', fuerte: true }]);
+      var filasRes = R.alumnos.map(function (f) {
+        var fila = [f.alumno.num, f.alumno.nombre];
+        CAMPOS().forEach(function (c) { var x = f.campos[c.id]; if (hb) fila.push(x.oficial != null ? x.oficial : x.cal != null ? 'pendiente' : '', r2(x.cal)); else fila.push(r2(x.cal)); });
+        if (hb) fila.push(f.promedioOficial != null ? r2(f.promedioOficial) : f.promedio != null ? 'pendiente' : '', r2(f.promedio)); else fila.push(r2(f.promedio));
+        return fila;
+      });
       var ws = xlHoja(wb, nombreHoja('RESUMEN ' + p.nombre), { titulo: 'Calificaciones · ' + p.nombre, subtitulo: subtitulo, cols: colsRes, filas: filasRes, tab: XL.ambar, altoEncabezado: 48 });
       // Distribución debajo
       var fila0 = 5 + filasRes.length + 1;
@@ -3562,12 +3643,13 @@
           { t: 'DISCIPLINA\n(de ' + g.disciplinaMax + ')', w: 11, tipo: 'entero' }, { t: 'DISCIPLINA\n' + pctEf(g.pesos.disciplina, c.id), w: 11, tipo: 'num' }
         ]).concat([].concat.apply([], conceptosDe(c.id).map(function (k) {
           return [{ t: k.nombre.toUpperCase() + '\n(de ' + k.max + ')', w: 12, tipo: 'num' }, { t: k.nombre.toUpperCase() + '\n' + pctEf(k.peso, c.id), w: 12, tipo: 'num' }];
-        }))).concat(actsNum.map(function (a) { return { t: a.titulo.toUpperCase() + '\n' + fmtDate(a.fecha) + ' (1-10)', w: 14, tipo: 'entero' }; })).concat([{ t: 'CALIFICACIÓN', w: 13, tipo: 'cal', fuerte: true }]);
+        }))).concat(actsNum.map(function (a) { return { t: a.titulo.toUpperCase() + '\n' + fmtDate(a.fecha) + ' (1-10)', w: 14, tipo: 'entero' }; })).concat([{ t: hb ? 'CALIFICACIÓN\nCALCULADA' : 'CALIFICACIÓN', w: 13, tipo: 'cal', fuerte: true }]).concat(hb ? [{ t: 'BOLETA', w: 11, tipo: 'cal', fuerte: true }] : []).concat(R.hayObs ? [{ t: 'OBSERVACIONES', w: 40, tipo: 'texto' }] : []);
         var filas = R.alumnos.map(function (f) {
           var x = f.campos[c.id];
           return [f.alumno.num, f.alumno.nombre, x.examen.reactivos == null ? '' : x.examen.reactivos, x.examen.aciertos == null ? '' : x.examen.aciertos,
             x.examen.cal == null ? 'Faltó' : r2(x.examen.cal), r2(x.examen.pts), r2(x.trabajos.hechos), r2(x.trabajos.pts), f.asis.asistio, r2(x.asistencia.pts),
-            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat(actsNum.map(function (a) { var v = (ixX.entregas[a.id] || {})[f.alumno.id]; return v == null ? '' : Math.round(Number(v) * 10); })).concat([r2(x.cal)]);
+            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat(actsNum.map(function (a) { var v = (ixX.entregas[a.id] || {})[f.alumno.id]; return v == null ? '' : Math.round(Number(v) * 10); })).concat([r2(x.cal)])
+            .concat(hb ? [x.oficial != null ? x.oficial : x.cal != null ? 'pendiente' : ''] : []).concat(R.hayObs ? [x.obs || ''] : []);
         });
         xlHoja(wb, nombreHoja(c.nombre), { titulo: c.largo + ' · ' + p.nombre, subtitulo: subtitulo, cols: cols, filas: filas });
       });
@@ -3865,6 +3947,19 @@
     'cal-info': function () { S.cal.info = !S.cal.info; render(); },
     'cal-tab': function (el) { S.cal.tab = el.dataset.v; render(); window.scrollTo(0, 0); },
     'cal-detalle': function (el) { abrirResumen(el.dataset.id); },
+    'bol-campo': function (el) { if (!confirmLeave()) return; S.cal.bol.campo = el.dataset.v; S.cal.bol.key = null; render(); },
+    'bol-guardar': function (el) {
+      var B = S.cal.bol, pB = periodo(), esc6 = Calc.escalaBoleta(S.data.grupo.grado);
+      var regs = alumnosActivos().map(function (a) {
+        var v = B.v[a.id] || { nota: '', obs: '' };
+        return { alumnoId: a.id, campo: B.campo, nota: v.nota === '' ? null : Number(v.nota), observacion: String(v.obs || '').trim() };
+      });
+      var mala = regs.filter(function (r) { return r.nota != null && esc6.indexOf(r.nota) < 0; });
+      if (mala.length) return toast('Hay calificaciones fuera de la escala (' + esc6[0] + ' a 10). Revísalas.', true);
+      var pant = guiaPantalla();
+      guardarCaptura(el, 'saveBoleta', { grupoId: S.grupoId, periodoId: S.periodoId, registros: regs }, 'bol|' + S.grupoId + '|' + S.periodoId + '|' + B.campo, 'Boleta ' + campoNombre(B.campo) + ' · ' + (pB ? pB.nombre : ''), 'Boleta guardada')
+        .then(function () { if (guiaPantalla() === pant) { S.dirty = false; B.key = null; } render(); });
+    },
     'resumen-abrir': function (el) { abrirResumen(el.dataset.id); },
     'resumen-volver': function () { var v = S.resumen && S.resumen.volver; S.view = v ? v.view : 'calificaciones'; S.mas = v ? v.mas : null; Hist.volver = true; render(); },
     'resumen-pdf': function (el) { pdfResumen(el); },
@@ -4306,6 +4401,8 @@
       var r = Number(S.ex.reactivos), small = t.parentNode.querySelector('small');
       if (small) small.textContent = t.value === '' ? 'Faltó / sin capturar' : (r ? 'Calificación ' + fmt1(Number(t.value) / r * 10) : '');
     }
+    else if (k === 'bol-nota') S.cal.bol.v[t.dataset.id].nota = t.value;
+    else if (k === 'bol-obs') S.cal.bol.v[t.dataset.id].obs = t.value;
     else if (k === 'disc') S.disc.valores[t.dataset.id] = t.value;
     else if (k === 'pts') S.pts.valores[t.dataset.id] = t.value;
     else if (k === 'peso') actualizarSumaPesos();

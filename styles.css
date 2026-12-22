@@ -746,3 +746,11 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
 }
 
 .topbar .periodo-btn:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
+/* Cierre de boleta */
+.g + small.ref-dec, small.pend { display: block; font-size: 10px; line-height: 1.2; color: var(--muted); font-weight: 400; margin-top: 1px; }
+small.pend { font-style: italic; }
+.bol-item { flex-direction: column; align-items: stretch; gap: 8px; }
+.bol-item .row { gap: 10px; }
+.bol-item select.bol-nota { width: 84px; min-height: 44px; text-align: center; text-align-last: center; flex: none; }
+.bol-item input.bol-obs { width: 100%; min-height: 44px; box-sizing: border-box; font-size: var(--fs-md); }
