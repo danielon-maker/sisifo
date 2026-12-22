@@ -1803,7 +1803,7 @@
         '<div class="ini-campos">' + R.campos.map(function (c) { return '<span><small>' + esc(c.nombre) + '</small>' + gradeHtml(R.resumen[c.id].promedio) + '</span>'; }).join('') + '</div></div>' +
         '<h4>⚠️ Necesitan apoyo (' + enRiesgo.length + ')</h4>' +
         (enRiesgo.length ? '<div class="list">' + enRiesgo.slice(0, 5).map(function (r) {
-          return '<div class="item clickable" data-act="cal-detalle" data-id="' + r.fila.alumno.id + '"><div class="name">' + esc(r.fila.alumno.nombre) + '<small>' + r.motivos.slice(0, 2).map(function (m) { return esc(m.t); }).join(' · ') + '</small></div>' + gradeHtml(r.fila.promedio) + '<span>›</span></div>';
+          return '<div class="item clickable" data-act="cal-detalle" data-id="' + r.fila.alumno.id + '"><div class="name">' + esc(r.fila.alumno.nombre) + '<small>' + r.motivos.slice(0, 2).map(function (m) { return esc(m.t); }).join(' · ') + '</small></div>' + gradeHtml(r.fila.promedioOficial != null ? r.fila.promedioOficial : r.fila.promedio) + '<span>›</span></div>';
         }).join('') + '</div>' + (enRiesgo.length > 5 ? '<p class="small"><a href="#" data-act="ini-riesgo">Ver los ' + enRiesgo.length + '</a></p>' : '') : '<p class="muted small">Ningún alumno en riesgo por ahora.</p>') +
         '<h4>Más faltas</h4>' +
         (faltas.length ? '<div class="list">' + faltas.map(function (x) {
@@ -2295,7 +2295,7 @@
       var f = r.fila;
       return '<div class="item clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><span class="num">' + f.alumno.num + '</span><div class="name">' + esc(nombreVis(f.alumno)) +
         '<div>' + r.motivos.map(function (m) { return '<span class="riesgo-motivo' + (m.g ? '' : ' medio') + '">' + esc(m.t) + '</span>'; }).join('') + '</div></div>' +
-        gradeHtml(f.promedio) + '<span>›</span></div>';
+        gradeHtml(f.promedioOficial != null ? f.promedioOficial : f.promedio) + '<span>›</span></div>';
     }).join('') + '</div>';
   }
 

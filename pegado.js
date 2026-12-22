@@ -34,7 +34,7 @@
 
   /**
    * Modo estricto (Trabajos de la libreta): una sola columna, un renglón por alumno, en el orden dado (el de la pantalla).
-   * Renglón vacío = alumno sin dato; 0 es 0. Si la cantidad de renglones no coincide, o algún valor no es un número válido,
+   * Renglón vacío (o «-») = alumno sin dato; 0 es 0. Si la cantidad de renglones no coincide, o algún valor no es un número válido,
    * no se llena nada (res.bloqueado) y se explica qué revisar: así ningún valor se corre a otro alumno ni se vuelve vacío en silencio.
    * Los renglones vacíos de sobra al final se ignoran; no hay dato que perder.
    */
@@ -48,7 +48,7 @@
     else if (extra > 0) res.problemas.push('Pegaste ' + lineas.length + ' renglones y hay ' + alumnos.length + ' alumnos (sobran ' + extra + '). Quita los renglones de más.');
     lineas.forEach(function (linea, i) {
       var txt = linea.trim();
-      if (!txt) return;
+      if (!txt || txt === '-') return; // «-» cuenta como vacío
       var v = /^[0-9]+([.,][0-9]+)?$/.test(txt) ? numero(txt) : null;
       if (v == null) res.problemas.push('Renglón ' + (i + 1) + ': "' + txt + '" no es un número. Déjalo vacío si no hay dato.');
       else if (v > max) res.problemas.push('Renglón ' + (i + 1) + ': ' + v + ' es más que el total (' + max + ').');
@@ -58,7 +58,7 @@
       res.problemas.push('No se llenó nada para no mover valores a otro alumno. Corrige el texto y vuelve a revisar.');
       return res;
     }
-    alumnos.forEach(function (a, i) { var t = lineas[i].trim(); res.valores[a.id] = t ? numero(t) : ''; res.asignados++; res.previa.push({ renglon: i + 1, id: a.id, num: a.num, valor: res.valores[a.id] }); });
+    alumnos.forEach(function (a, i) { var t = lineas[i].trim(); if (t === '-') t = ''; res.valores[a.id] = t ? numero(t) : ''; res.asignados++; res.previa.push({ renglon: i + 1, id: a.id, num: a.num, valor: res.valores[a.id] }); });
     return res;
   }
 
