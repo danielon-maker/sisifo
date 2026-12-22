@@ -33,7 +33,7 @@
     token: null, user: null, groups: [], grupoId: null, data: null, auth: HASH.type === 'recovery' ? 'nueva' : 'entrar', authCorreo: '', esc: null,
     view: 'inicio', mas: null, periodoId: null, loading: false, dirty: false,
     asis: null, trab: { campo: 'TODAS', editing: null }, ex: { tipo: 'trimestral', campo: 'TODAS', key: null },
-    disc: { key: null }, carga: { concepto: 'ASIS', key: null }, cal: { tab: 'TODOS' }, guia: null, admin: { users: null, sec: null }, pts: { key: null }
+    baja: null, disc: { key: null }, carga: { concepto: 'ASIS', key: null }, cal: { tab: 'TODOS' }, guia: null, admin: { users: null, sec: null }, pts: { key: null }
   };
 
   var $app = document.getElementById('app');
@@ -911,7 +911,7 @@
     if (Dlg.abierto()) Dlg.cerrar();
     if (!document.getElementById('modal').hidden) closeModal();
     if (S.guia) S.guia.activa = false;
-    S.view = v.view; S.mas = v.mas; S.dirty = false;
+    S.baja = null; S.view = v.view; S.mas = v.mas; S.dirty = false;
     S.asis = null; S.ex.key = null; S.disc.key = null; S.carga.key = null; S.pts.key = null; S.trab.editing = null;
     S.matEdit = null; S.calEdit = null; S.elegirFormato = false; S.cuenta = null;
     if (v.mas === 'suplentes') S.sup = null;
@@ -2767,7 +2767,11 @@
     var all = S.data.alumnos.slice().sort(function (a, b) { return a.num - b.num; });
     var vv = vistaLista(alumnosActivos()), activos = vv.lista;
     var otros = all.filter(function (a) { return !a.activo; });
+    var B = S.baja, enSel = !!(B && B.on), nSel = enSel ? Object.keys(B.ids).length : 0;
     var fila = function (a) {
+      if (enSel && a.activo) {
+        return '<div class="item clickable" data-act="baja-sel" data-id="' + a.id + '" role="checkbox" aria-checked="' + (B.ids[a.id] ? 'true' : 'false') + '"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><span style="font-size:22px">' + (B.ids[a.id] ? '☑' : '☐') + '</span></div>';
+      }
       return '<div class="item clickable" data-act="alumno-editar" data-id="' + a.id + '"><span class="num">' + (a.activo ? a.num : '') + '</span><div class="name">' + esc(nombreVis(a)) +
         (a.activo ? '' : '<small>' + ESTADO_ALUMNO[a.estado] + (a.fechaBaja ? ' · ' + esc(fmtDate(a.fechaBaja)) : '') + (a.nota ? ' · ' + esc(a.nota) : '') + '</small>') + '</div>' +
         (a.activo ? '' : '<span class="badge off">' + ESTADO_ALUMNO[a.estado] + '</span>') + '<span>›</span></div>';
@@ -2776,7 +2780,11 @@
       (activos.length > 1 ? '<div class="card stack"><b class="small">¿Cómo quieres ver la lista?</b>' + htmlSegmentos('orden-lista', 'Orden de la lista', ordenLista(), ORDENES_LISTA) +
         '<p class="muted small" style="margin:0">' + (ordenLista() === 'num' ? 'Es el orden oficial de la lista.' : 'Solo cambia cómo se ve y el orden en que capturas y pegas; el número de lista, el nombre guardado y las exportaciones no cambian. Se recuerda en este dispositivo para este grupo.') + '</p>' +
         (vv.ambiguos ? '<div class="banner info small" style="margin:0">' + plural(vv.ambiguos, 'nombre no se puede separar', 'nombres no se pueden separar') + ' con certeza (tres palabras, partículas como DE/LA…): se muestran como están guardados, juntos al final y en su número de lista.</div>' : '') + '</div>' : '') +
+      (activos.length > 1 ? (enSel
+        ? '<div class="card stack"><b class="small">Toca a los alumnos que vas a dar de baja.</b><div class="row" style="gap:8px"><button class="btn" data-act="baja-todos">' + (nSel === activos.length ? 'Quitar selección' : 'Seleccionar todos') + '</button><button class="btn ghost" data-act="baja-cancelar">Cancelar</button></div></div>'
+        : '<div style="margin-bottom:8px"><button class="btn" data-act="baja-iniciar">☑ Seleccionar varios para dar de baja</button></div>') : '') +
       '<div class="list">' + (activos.length ? activos.map(fila).join('') : '<div class="item muted">Sin alumnos activos</div>') + '</div>' +
+      (enSel ? '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="baja-revisar"' + (nSel ? '' : ' disabled') + '>' + (nSel ? 'Dar de baja a ' + plural(nSel, 'alumno', 'alumnos') + '…' : 'Elige al menos un alumno') + '</button></div></div>' : '') +
       (otros.length ? '<h3 class="con-ayuda" style="margin-top:16px">Bajas y transferencias (' + otros.length + ')' + ayuda('Ya no aparecen en la lista ni en las calificaciones, pero su historial se conserva.', 'Bajas y transferencias') + '</h3><div class="list">' + otros.map(fila).join('') + '</div>' : '') +
       tarjetaAgregar();
   }
@@ -3343,6 +3351,29 @@
       '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="mat-guardar">Guardar materias</button></div></div>';
   }
 
+  /** Baja de varios alumnos: vista previa con fecha y motivo; una sola llamada (todo o nada en el servidor). */
+  function modalBajaMasiva() {
+    var ids = Object.keys(S.baja.ids), al = S.data.alumnos.filter(function (a) { return S.baja.ids[a.id] && a.activo; })
+      .sort(function (a, b) { return a.num - b.num; });
+    if (!al.length) return;
+    openModal('<div class="row"><h2 class="grow">Dar de baja a ' + plural(al.length, 'alumno', 'alumnos') + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div><div id="form-baja" class="stack">' +
+      '<div class="list" style="max-height:34vh;overflow:auto">' + al.map(function (a) { return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div></div>'; }).join('') + '</div>' +
+      '<label class="field"><span>Fecha de baja</span><input type="date" id="baja-fecha" value="' + esc(today()) + '"></label>' +
+      '<label class="field"><span>Motivo (opcional)</span><input type="text" id="baja-nota" maxlength="200"></label>' +
+      '<p class="muted small">Salen de la lista y de las calificaciones, pero su historial se conserva. Puedes reactivar a cada uno en Más → Alumnos.</p>' +
+      '<button class="btn primary block" data-act="baja-guardar">Dar de baja a ' + plural(al.length, 'alumno', 'alumnos') + '</button></div>');
+  }
+
+  function guardarBajaMasiva(btn) {
+    var fecha = document.getElementById('baja-fecha').value, nota = document.getElementById('baja-nota').value;
+    if (!fecha) return toast('Elige la fecha de la baja', true);
+    var ids = Object.keys(S.baja ? S.baja.ids : {}).filter(function (id) { return S.data.alumnos.some(function (a) { return a.id === id && a.activo; }); });
+    if (!ids.length) return;
+    var lista = ids.map(function (id) { return { id: id, estado: 'baja', fechaBaja: fecha, nota: nota }; });
+    return busy(btn, api('saveStudents', { grupoId: S.grupoId, alumnos: lista }), plural(lista.length, 'alumno dado de baja', 'alumnos dados de baja'))
+      .then(function () { S.baja = null; closeModal(); S.asis = null; return refresh(); }, function () {});
+  }
+
   function modalAlumno(a) {
     var estadoSel = a.estado || (a.activo ? 'activo' : 'baja');
     openModal('<div class="row"><h2 class="grow">Editar alumno</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div><form id="form-alumno" class="stack">' +
@@ -3881,6 +3912,22 @@
     },
 
     // Alumnos
+    'baja-iniciar': function () { S.baja = { on: true, ids: {} }; render(); },
+    'baja-cancelar': function () { S.baja = null; render(); },
+    'baja-sel': function (el) {
+      var y = window.scrollY, id = el.dataset.id;
+      if (S.baja.ids[id]) delete S.baja.ids[id]; else S.baja.ids[id] = true;
+      render(); window.scrollTo(0, y);
+    },
+    'baja-todos': function () {
+      var y = window.scrollY, act = alumnosActivos();
+      var todos = Object.keys(S.baja.ids).length === act.length;
+      S.baja.ids = {};
+      if (!todos) act.forEach(function (x) { S.baja.ids[x.id] = true; });
+      render(); window.scrollTo(0, y);
+    },
+    'baja-revisar': function () { modalBajaMasiva(); },
+    'baja-guardar': function (el) { guardarBajaMasiva(el); },
     'alumno-editar': function (el) { modalAlumno(S.data.alumnos.filter(function (a) { return a.id === el.dataset.id; })[0]); },
     'lista-revisar': function () {
       var txt = document.getElementById('lista-cruda').value;
