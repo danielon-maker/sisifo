@@ -296,7 +296,8 @@
     var out = [];
     R.alumnos.forEach(function (f) {
       var m = [], grave = 0;
-      if (f.promedio != null && redondear(f.promedio) < UMBRALES.promedio) { m.push({ t: 'Promedio ' + f1(f.promedio), g: true }); grave++; }
+      var prom = f.promedioOficial != null ? f.promedioOficial : f.promedio;
+      if (prom != null && redondear(prom) < UMBRALES.promedio) { m.push({ t: 'Promedio ' + f1(prom), g: true }); grave++; }
       var bajas = R.campos.filter(function (c) { var x = f.campos[c.id], v = x.oficial != null ? x.oficial : x.cal; return v != null && redondear(v) < UMBRALES.materia; });
       if (bajas.length) { m.push({ t: 'Menos de ' + UMBRALES.materia + ' en ' + bajas.map(function (c) { return c.nombre; }).join(', '), g: true }); grave++; }
       if (f.asis.posibles >= UMBRALES.diasMinimos && f.asis.asistio / f.asis.posibles < UMBRALES.asistencia) m.push({ t: 'Asistencia ' + Math.round(f.asis.asistio / f.asis.posibles * 100) + '%' });
@@ -307,7 +308,7 @@
       if (falto.length) m.push({ t: 'Faltó al examen de ' + falto.map(function (c) { return c.nombre; }).join(', ') });
       if (m.length) out.push({ fila: f, motivos: m, grave: grave });
     });
-    return out.sort(function (a, b) { return b.grave - a.grave || b.motivos.length - a.motivos.length || (a.fila.promedio || 0) - (b.fila.promedio || 0); });
+    return out.sort(function (a, b) { return b.grave - a.grave || b.motivos.length - a.motivos.length || ((a.fila.promedioOficial != null ? a.fila.promedioOficial : a.fila.promedio) || 0) - ((b.fila.promedioOficial != null ? b.fila.promedioOficial : b.fila.promedio) || 0); });
   }
   function f1(n) { return (Math.round(n * 10) / 10).toFixed(1); }
 

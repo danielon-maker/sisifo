@@ -863,7 +863,7 @@
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
     $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + (withNav ? franjaLectura() : '') + (withNav && S.data ? franjaGuia() : '') + content + '</main>' + nav);
     montarCaptcha();
-    $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura button.state, .solo-lectura .field button[data-act="fecha-abrir"]').forEach(function (el) { el.disabled = true; });
+    $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura select[data-input], .solo-lectura .sticky-actions button, .solo-lectura button[data-act="esp-agregar"], .solo-lectura button[data-act="esp-quitar"], .solo-lectura button[data-act="esp-guardar-partes"], .solo-lectura button.state, .solo-lectura .field button[data-act="fecha-abrir"]').forEach(function (el) { el.disabled = true; });
   }
 
   // ===================== Historial del navegador (Atrás y Adelante) =====================
@@ -2173,8 +2173,8 @@
       if (falta) html += '<div class="banner warn small">Falta capturar <b>' + esc(k.nombre) + '</b> (' + falta + ' ' + (k.tipo === 'materia' ? 'calificaciones' : 'en total') + '; cuentan como 0).' + (puede('examenes') ? ' <a href="#" data-act="ir-concepto" data-v="' + esc(k.clave) + '">Capturar</a>' : '') + '</div>';
     });
 
-    if (tab === 'BOLETA') return html + viewBoleta(R, p);
-    if (tab === 'ESP') return html + viewEspecialistas(R, p);
+    if (tab === 'BOLETA') return html + soloVer(!periodoEditable(p), viewBoleta(R, p));
+    if (tab === 'ESP') return html + soloVer(!periodoEditable(p), viewEspecialistas(R, p));
     if (tab === 'RIESGO') return html + viewRiesgo(enRiesgo, p);
     if (tab === 'GRAF') return html + viewGraficas(R, p);
     if (tab === 'TODOS') {
@@ -2232,7 +2232,7 @@
         var f = porId[a.id], x = f ? f.campos[B.campo] : null, v = B.v[a.id] || { nota: '', obs: '' };
         return '<div class="item bol-item"><div class="row nowrap"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) +
           '<small>' + (x && x.cal != null ? 'Calculada: <b>' + fmt1(x.cal) + '</b>' : 'Sin calificación calculada') + '</small></div>' +
-          '<select class="bol-nota" data-input="bol-nota" data-id="' + a.id + '" aria-label="Calificación de boleta de ' + esc(a.nombre) + '"><option value="">—</option>' +
+          '<select class="bol-nota" data-input="bol-nota" data-id="' + a.id + '" data-calc="' + (x && x.cal != null ? 1 : 0) + '" aria-label="Calificación de boleta de ' + esc(a.nombre) + '"><option value="">—</option>' +
           esc6.map(function (n) { return '<option value="' + n + '"' + (String(n) === String(v.nota) ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>' +
           '<input type="text" class="bol-obs" maxlength="300" data-input="bol-obs" data-id="' + a.id + '" placeholder="Observaciones para la familia (opcional)" aria-label="Observaciones de ' + esc(a.nombre) + '" value="' + esc(v.obs) + '"></div>';
       }).join('') + '</div>' +
@@ -2634,7 +2634,7 @@
       titulo: 'Alumno contra promedio del grupo', max: 10, umbral: 6.5,
       categorias: CAMPOS().map(function (c) { return c.nombre; }),
       series: [
-        { nombre: 'Este alumno', color: '--s1', valores: CAMPOS().map(function (c) { return Z.actual.fila.campos[c.id].cal; }) },
+        { nombre: 'Este alumno', color: '--s1', valores: CAMPOS().map(function (c) { var x = Z.actual.fila.campos[c.id]; return x.oficial != null ? x.oficial : x.cal; }) },
         { nombre: 'Promedio del grupo', color: '--s2', valores: CAMPOS().map(function (c) { return Ra.resumen[c.id].promedio; }) }
       ]
     }) + '</div>';
@@ -2643,7 +2643,7 @@
         titulo: 'Promedio por trimestre', umbral: 6.5,
         categorias: pers.map(function (x) { return x.periodo.nombre; }),
         series: [
-          { nombre: 'Este alumno', color: '--s1', valores: pers.map(function (x) { return x.fila ? x.fila.promedio : null; }) },
+          { nombre: 'Este alumno', color: '--s1', valores: pers.map(function (x) { return x.fila ? (x.fila.promedioOficial != null ? x.fila.promedioOficial : x.fila.promedio) : null; }) },
           { nombre: 'Promedio del grupo', color: '--s2', valores: pers.map(function (x) { return x.R.resumen.PROM.promedio; }) }
         ]
       }) + '</div>';
@@ -3615,7 +3615,7 @@
         cel.alignment = { vertical: 'middle', horizontal: c.tipo === 'texto' ? 'left' : 'center' };
         if (cebra) cel.fill = xlRelleno(XL.marcaMuyClara);
         if (c.fuerte) cel.fill = xlRelleno(XL.ambarClaro);
-        if (typeof v === 'number' && (c.tipo === 'num' || c.tipo === 'cal')) cel.numFmt = '0.0';
+        if (typeof v === 'number' && (c.tipo === 'num' || c.tipo === 'cal')) cel.numFmt = c.ent ? '0' : '0.0';
         if (c.tipo === 'cal') {
           var b = xlBanda(v);
           if (b) { cel.fill = xlRelleno(XL[b[0]]); cel.font = { name: 'Calibri', size: 11, bold: true, color: { argb: XL[b[1]] } }; }
@@ -3652,7 +3652,7 @@
       // Resumen
       // Con boleta cerrada: la entera es la oficial (columna principal) y el decimal queda de referencia; sin cerrar, «pendiente».
       var hb = R.hayBoleta;
-      var colsRes = colsAlumno.concat([].concat.apply([], CAMPOS().map(function (c) { return hb ? [{ t: c.largo + '\nBOLETA', w: 14, tipo: 'cal' }, { t: c.largo + '\nCALCULADA', w: 12, tipo: 'num' }] : [{ t: c.largo, w: 15, tipo: 'cal' }]; })))
+      var colsRes = colsAlumno.concat([].concat.apply([], CAMPOS().map(function (c) { return hb ? [{ t: c.largo + '\nBOLETA', w: 14, tipo: 'cal', ent: true }, { t: c.largo + '\nCALCULADA', w: 12, tipo: 'num' }] : [{ t: c.largo, w: 15, tipo: 'cal' }]; })))
         .concat(hb ? [{ t: 'PROMEDIO\nBOLETA', w: 12, tipo: 'cal', fuerte: true }, { t: 'PROMEDIO\nCALCULADO', w: 12, tipo: 'num' }] : [{ t: 'PROMEDIO', w: 12, tipo: 'cal', fuerte: true }]);
       var filasRes = R.alumnos.map(function (f) {
         var fila = [f.alumno.num, f.alumno.nombre];
@@ -3699,7 +3699,7 @@
           { t: 'DISCIPLINA\n(de ' + g.disciplinaMax + ')', w: 11, tipo: 'entero' }, { t: 'DISCIPLINA\n' + pctEf(g.pesos.disciplina, c.id), w: 11, tipo: 'num' }
         ]).concat([].concat.apply([], conceptosDe(c.id).map(function (k) {
           return [{ t: k.nombre.toUpperCase() + '\n(de ' + k.max + ')', w: 12, tipo: 'num' }, { t: k.nombre.toUpperCase() + '\n' + pctEf(k.peso, c.id), w: 12, tipo: 'num' }];
-        }))).concat(actsNum.map(function (a) { return { t: a.titulo.toUpperCase() + '\n' + fmtDate(a.fecha) + ' (1-10)', w: 14, tipo: 'entero' }; })).concat([{ t: hb ? 'CALIFICACIÓN\nCALCULADA' : 'CALIFICACIÓN', w: 13, tipo: 'cal', fuerte: true }]).concat(hb ? [{ t: 'BOLETA', w: 11, tipo: 'cal', fuerte: true }] : []).concat(R.hayObs ? [{ t: 'OBSERVACIONES', w: 40, tipo: 'texto' }] : []);
+        }))).concat(actsNum.map(function (a) { return { t: a.titulo.toUpperCase() + '\n' + fmtDate(a.fecha) + ' (1-10)', w: 14, tipo: 'entero' }; })).concat([{ t: hb ? 'CALIFICACIÓN\nCALCULADA' : 'CALIFICACIÓN', w: 13, tipo: 'cal', fuerte: true }]).concat(hb ? [{ t: 'BOLETA', w: 11, tipo: 'cal', fuerte: true, ent: true }] : []).concat(R.hayObs ? [{ t: 'OBSERVACIONES', w: 40, tipo: 'texto' }] : []);
         var filas = R.alumnos.map(function (f) {
           var x = f.campos[c.id];
           return [f.alumno.num, f.alumno.nombre, x.examen.reactivos == null ? '' : x.examen.reactivos, x.examen.aciertos == null ? '' : x.examen.aciertos,
@@ -4006,7 +4006,7 @@
     'bol-campo': function (el) { if (!confirmLeave()) return; S.cal.bol.campo = el.dataset.v; S.cal.bol.key = null; render(); },
     'esp-campo': function (el) { if (!confirmLeave()) return; S.cal.esp.campo = el.dataset.v; S.cal.esp.clave = null; S.cal.esp.key = null; render(); },
     'esp-parte': function (el) { if (!confirmLeave()) return; S.cal.esp.clave = el.dataset.v; S.cal.esp.key = null; render(); },
-    'esp-agregar': function () { var E = S.cal.esp; if (E.partes.length < 6) { E.partes.push({ clave: null, nombre: '', peso: '' }); S.dirty = true; render(); } },
+    'esp-agregar': function () { var E = S.cal.esp; if (!esSup() && E.partes.length < 6) { E.partes.push({ clave: null, nombre: '', peso: '' }); S.dirty = true; render(); } },
     'esp-quitar': function (el) {
       var E = S.cal.esp, i = Number(el.dataset.i), x = E.partes[i];
       var quitar = function () { E.partes.splice(i, 1); S.dirty = true; render(); };
@@ -4015,6 +4015,7 @@
     },
     'esp-guardar-partes': function (el) {
       var E = S.cal.esp, pB = periodo(), suma = 0, mal = null;
+      if (esSup() || !periodoEditable(pB)) return toast('Solo la titular cambia las partes de especialista.', true);
       var comps = E.partes.map(function (x) {
         var peso = Number(x.peso), nombre = String(x.nombre || '').trim();
         if (!nombre || !(peso >= 1 && peso <= 100) || Math.round(peso) !== peso) mal = 'Cada parte necesita nombre y un porcentaje entero de 1 a 100.';
@@ -4027,6 +4028,7 @@
     },
     'esp-guardar-notas': function (el) {
       var E = S.cal.esp, pB = periodo();
+      if (!periodoEditable(pB)) return toast('Este trimestre está fuera de tu periodo de suplencia: solo puedes verlo.', true);
       var regs = alumnosActivos().map(function (a) { var v = E.v[a.id]; return { alumnoId: a.id, nota: v == null || String(v).trim() === '' ? null : Number(String(v).replace(',', '.')) }; });
       var mala = regs.filter(function (r) { return r.nota != null && (isNaN(r.nota) || r.nota < 0 || r.nota > 10 || Math.round(r.nota * 10) !== r.nota * 10); });
       if (mala.length) return toast('Las notas van de 0 a 10, con un decimal como máximo. Revísalas.', true);
@@ -4036,6 +4038,7 @@
     },
     'bol-guardar': function (el) {
       var B = S.cal.bol, pB = periodo(), esc6 = Calc.escalaBoleta(S.data.grupo.grado);
+      if (!periodoEditable(pB)) return toast('Este trimestre está fuera de tu periodo de suplencia: solo puedes verlo.', true);
       var regs = alumnosActivos().map(function (a) {
         var v = B.v[a.id] || { nota: '', obs: '' };
         return { alumnoId: a.id, campo: B.campo, nota: v.nota === '' ? null : Number(v.nota), observacion: String(v.obs || '').trim() };
@@ -4494,7 +4497,12 @@
       if (el2) el2.textContent = 'Las partes suman ' + sm + '%; la materia conserva ' + Math.max(0, 100 - sm) + '%.';
     }
     else if (k === 'esp-nota') S.cal.esp.v[t.dataset.id] = t.value;
-    else if (k === 'bol-nota') S.cal.bol.v[t.dataset.id].nota = t.value;
+    else if (k === 'bol-nota') {
+      S.cal.bol.v[t.dataset.id].nota = t.value;
+      var cn = document.querySelector('.bol-avance b'), n = 0;
+      document.querySelectorAll('select.bol-nota[data-calc="1"]').forEach(function (sl) { if (sl.value !== '') n++; });
+      if (cn) cn.textContent = n;
+    }
     else if (k === 'bol-obs') S.cal.bol.v[t.dataset.id].obs = t.value;
     else if (k === 'disc') S.disc.valores[t.dataset.id] = t.value;
     else if (k === 'pts') S.pts.valores[t.dataset.id] = t.value;
