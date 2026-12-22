@@ -178,7 +178,7 @@
       it.sinNombre = !tieneLetras(it.simple ? it.texto : it.ap + it.nom);
       if (it.sinNombre) avisos.push({ n: 'revisar', t: 'No parece un nombre; se deja fuera.' });
       it.revisar = avisos.some(function (a) { return a.n === 'revisar'; });
-      it.conf = false; it.quitar = it.sinNombre; it.forzar = false; it.dup = null;
+      it.conf = false; it.quitar = it.sinNombre; it.forzar = false; it.forzarFirma = null; it.dup = null;
       items.push(it);
     });
     return items;
@@ -197,11 +197,14 @@
     items.forEach(function (it, i) {
       var txt = nombreFinal(it, formato), k = clave(txt);
       it.dup = null;
-      if (!k || it.sinNombre) return;
+      if (!k || it.sinNombre) { it.forzar = false; return; }
       if (act[k]) it.dup = { tipo: 'activo', ref: act[k].nombre, num: act[k].num };
       else if (baja[k]) it.dup = { tipo: 'baja', ref: baja[k].nombre, estado: baja[k].estado };
       else if (vistos[k] != null) it.dup = { tipo: 'lote', ref: nombreFinal(items[vistos[k]], formato), linea: items[vistos[k]].linea };
       if (vistos[k] == null) vistos[k] = i;
+      // El «agregar de todos modos» vale solo para el mismo choque que la maestra vio; si cambió, hay que decidir otra vez
+      if (it.dup) it.dup.firma = it.dup.tipo + '|' + clave(it.dup.ref) + '|' + (it.dup.num || '');
+      if (it.forzar && (!it.dup || it.forzarFirma !== it.dup.firma)) it.forzar = false;
     });
     return items;
   }

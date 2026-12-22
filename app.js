@@ -2632,12 +2632,13 @@
   }
 
   // ===== Vista previa de la primera lista =====
+  var listaGuardando = false; // un solo alta de lista a la vez, aunque cierren o reabran la vista previa
   var ROLES_LISTA = [['ign', 'Ignorar'], ['pat', 'Apellido paterno'], ['mat', 'Apellido materno'], ['ap', 'Apellidos'], ['nom', 'Nombre(s)'], ['completo', 'Nombre completo']];
   function listaEstadoHTML(it, i) {
     var h = it.avisos.map(function (a) { return '<div class="small' + (a.n === 'revisar' ? '' : ' muted') + '"' + (a.n === 'revisar' ? ' style="color:var(--warn)"' : '') + '>' + (a.n === 'revisar' ? '⚠️ ' : 'ℹ️ ') + esc(a.t) + '</div>'; }).join('');
     if (it.dup) {
       var d = it.dup, t = d.tipo === 'activo' ? 'Ya está en el grupo (#' + d.num + ' ' + d.ref + ').' : d.tipo === 'baja' ? 'Ya existe dado de baja (' + d.ref + '). Mejor reactívalo en Más → Alumnos.' : 'Está repetido en tu lista (renglón ' + d.linea + ').';
-      h += '<div class="small" style="color:var(--warn)">⚠️ ' + esc(t) + ' No se agrega.</div>' +
+      h += '<div class="small" style="color:var(--warn)">⚠️ ' + esc(t) + (it.forzar ? ' Se agregará como otro alumno.' : ' No se agrega.') + '</div>' +
         '<label class="row small" style="gap:8px"><input type="checkbox" data-imp="forzar" data-i="' + i + '"' + (it.forzar ? ' checked' : '') + '><span>Es otro alumno con el mismo nombre: agregar de todos modos</span></label>';
     } else if (!it.sinNombre) {
       if (it.revisar) h += '<label class="row small" style="gap:8px"><input type="checkbox" data-imp="conf" data-i="' + i + '"' + (it.conf ? ' checked' : '') + '><span><b>Ya lo revisé, está bien</b></span></label>';
@@ -2662,7 +2663,7 @@
   function listaPintarResumen() {
     var im = S.imp, r = Lista.resumen(im.items), b = document.getElementById('imp-guardar'), t = document.getElementById('imp-resumen');
     if (t) t.textContent = listaResumenTexto();
-    if (b) { b.disabled = !r.agregar || r.porRevisar > 0; b.textContent = r.porRevisar ? 'Revisa los ' + r.porRevisar + ' marcados' : 'Agregar ' + plural(r.agregar, 'alumno', 'alumnos'); }
+    if (b) { b.disabled = im.guardando || !r.agregar || r.porRevisar > 0; b.textContent = im.guardando ? 'Guardando…' : r.porRevisar ? 'Revisa los ' + r.porRevisar + ' marcados' : 'Agregar ' + plural(r.agregar, 'alumno', 'alumnos'); }
   }
   function listaPintarEstado(i) {
     var e = document.getElementById('imp-estado-' + i), h = listaEstadoHTML(S.imp.items[i], i);
@@ -2700,12 +2701,14 @@
   document.getElementById('modal-card').addEventListener('change', function (e) {
     var t = e.target, k = t.dataset.imp, im = S.imp;
     if (!k || !im) return;
+    if (im.gid !== S.grupoId) { S.imp = null; return; }
+    if (im.guardando) { toast('Se está guardando la lista; espera un momento', true); modalLista(); return; }
     var i = Number(t.dataset.i), it = im.items[i];
     if (k === 'rol') { im.est.roles[i] = t.value; listaRehacer(); modalLista(); }
     else if (k === 'orden') { im.est.orden = t.value; listaRehacer(); modalLista(); }
     else if (k === 'enc') { im.est.encabezado = t.checked; listaRehacer(); modalLista(); }
     else if (k === 'conf') { it.conf = t.checked; listaPintarEstado(i); }
-    else if (k === 'forzar') { it.forzar = t.checked; listaPintarEstado(i); }
+    else if (k === 'forzar') { it.forzar = t.checked; it.forzarFirma = t.checked && it.dup ? it.dup.firma : null; listaPintarEstado(i); }
     else if (k === 'agregar') { it.quitar = !t.checked; listaPintarResumen(); }
     else if (k === 'texto' || k === 'ap' || k === 'nom') {
       var r = Lista.limpiar(t.value.replace(/,/g, ' '));
@@ -3666,22 +3669,36 @@
     'lista-revisar': function () {
       var txt = document.getElementById('lista-cruda').value;
       if (!/\S/.test(txt)) return toast('Pega o escribe al menos un nombre', true);
-      S.imp = { est: Lista.preparar(txt, S.data.grupo.formatoNombre), items: [] };
+      if (listaGuardando) return toast('Todavía se está guardando la lista anterior; espera un momento', true);
+      S.imp = { est: Lista.preparar(txt, S.data.grupo.formatoNombre), items: [], gid: S.grupoId, guardando: false };
       listaRehacer();
       if (!S.imp.items.length) { S.imp = null; return toast('No encontré nombres en ese texto', true); }
       modalLista();
     },
     'lista-confirmar-todos': function () {
+      if (!S.imp || S.imp.guardando) return;
       S.imp.items.forEach(function (it) { if (it.revisar && !it.dup && !it.sinNombre) it.conf = true; });
       modalLista();
     },
     'lista-guardar': function (el) {
-      var im = S.imp; if (!im) return;
+      var im = S.imp; if (!im || im.guardando || listaGuardando) return;
+      if (im.gid !== S.grupoId) { S.imp = null; closeModal(); return toast('Cambiaste de grupo; vuelve a pegar la lista', true); }
+      // Los alumnos del grupo pudieron cambiar desde la vista previa: se compara otra vez y, si algo cambió, se vuelve a mostrar
+      var antes = im.items.map(Lista.seAgrega).join();
+      Lista.marcarDuplicados(im.items, S.data.alumnos, im.est.formato);
+      if (im.items.map(Lista.seAgrega).join() !== antes) { modalLista(); return toast('Cambió la lista del grupo. Revisa los renglones marcados antes de agregar.', true); }
       var nombres = im.items.filter(Lista.seAgrega).map(function (it) { return Lista.nombreFinal(it, im.est.formato); }).filter(function (n) { return /[A-ZÀ-Þ]/.test(n); });
       if (!nombres.length) return toast('No hay alumnos para agregar', true);
-      var cg = guiaContexto(null);
-      busy(el, api('saveStudents', { grupoId: S.grupoId, alumnos: nombres.map(function (n) { return { nombre: n }; }) }), nombres.length + ' alumno(s) agregado(s)')
-        .then(function () { S.imp = null; closeModal(); S.asis = null; return refresh(); }).then(function (ok) { if (ok) guiaDespuesDeGuardar(cg); }, function () {});
+      var cg = guiaContexto(null), gid = im.gid;
+      im.guardando = listaGuardando = true; listaPintarResumen();
+      busy(el, api('saveStudents', { grupoId: gid, alumnos: nombres.map(function (n) { return { nombre: n }; }) }), nombres.length + ' alumno(s) agregado(s)')
+        .then(function () {
+          listaGuardando = false;
+          if (S.imp === im) { S.imp = null; if (!document.getElementById('modal').hidden && document.getElementById('imp-guardar')) closeModal(); }
+          if (S.grupoId !== gid) return false; // otro grupo: no se aplica nada aquí
+          S.asis = null; return refresh();
+        }, function () { listaGuardando = false; im.guardando = false; if (S.imp === im) listaPintarResumen(); return false; })
+        .then(function (ok) { if (ok) guiaDespuesDeGuardar(cg); }, function () {});
     },
 
     // Periodos
