@@ -275,14 +275,19 @@
   }
   /**
    * Ordena una copia de los alumnos para mostrarla. Devuelve los mismos objetos (sin tocar nombre, num ni id), el texto a
-   * mostrar de cada uno por id y cuántos no se pudieron separar con certeza. 'num' conserva el orden oficial del servidor.
+   * mostrar de cada uno por id y cuántos no se pudieron separar con certeza (esos van juntos al final, por número oficial). 'num' conserva el orden oficial del servidor.
    */
   function ordenarVista(alumnos, vista, formato) {
-    var info = {}, ambiguos = 0;
+    var info = {}, ambiguos = 0, amb = {};
     var lista = (alumnos || []).slice().sort(function (a, b) { return a.num - b.num; });
-    lista.forEach(function (a) { var r = textoVista(a, vista, formato); info[a.id] = r.txt; if (r.ambiguo) ambiguos++; });
+    lista.forEach(function (a) { var r = textoVista(a, vista, formato); info[a.id] = r.txt; if (r.ambiguo) { ambiguos++; amb[a.id] = true; } });
     if (vista === 'apellido' || vista === 'nombre') {
-      lista.sort(function (a, b) { return comparar(info[a.id], info[b.id]) || (a.num - b.num); });
+      // Los que no se pueden separar no se ordenan por un bloque que no es suyo: van juntos al final, en su número oficial
+      lista.sort(function (a, b) {
+        if (!!amb[a.id] !== !!amb[b.id]) return amb[a.id] ? 1 : -1;
+        if (amb[a.id]) return a.num - b.num;
+        return comparar(info[a.id], info[b.id]) || (a.num - b.num);
+      });
     }
     return { lista: lista, nombres: info, ambiguos: ambiguos };
   }

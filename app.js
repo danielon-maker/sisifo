@@ -2065,7 +2065,7 @@
     if (tipo === 'carga' && S.carga.concepto.indexOf('TRAB_') !== 0) return;
     if (tipo === 'ex' && !(max > 0)) return toast('Primero escribe el número de reactivos', true);
     openModal('<div class="row"><h2 class="grow">Pegar ' + (tipo === 'ex' ? 'aciertos' : tipo === 'carga' ? 'trabajos entregados' : kp ? esc(kp.nombre.toLowerCase()) : 'puntos de disciplina') + '</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
-      ordenPegarHTML() +
+      ordenPegarHTML(tipo) +
       '<p class="muted small">Copia la columna desde Excel (o escribe un renglón por alumno) y pégala aquí. Puede ser:</p>' +
       '<ul class="muted small" style="margin:0 0 8px;padding-left:18px"><li>Solo los números, ' + (tipo === 'carga' ? 'un renglón por alumno, en el mismo orden que ves en la pantalla (si copias menos o más renglones, o algo que no sea número, no se llena nada hasta que lo corrijas). Un renglón vacío = sin dato; 0 = no entregó ningún trabajo' : 'en el orden de la lista. Un renglón vacío o “F” = ' + (tipo === 'ex' ? 'faltó' : 'sin dato')) + '.</li>' + (tipo === 'carga' ? '' : '<li>Número de lista y valor: <code>5 18</code></li><li>Nombre y valor: <code>Acosta Angel 18</code></li>') + '</ul>' +
       '<textarea id="pegar-texto" style="min-height:180px;font-family:ui-monospace,monospace" placeholder="18&#10;16&#10;17&#10;…"></textarea>' +
@@ -2076,10 +2076,10 @@
   }
 
   /** Dice con qué orden se pega: es el mismo que se ve en la captura. */
-  function ordenPegarHTML() {
+  function ordenPegarHTML(tipo) {
     var v = alumnosVisibles(), o = ordenLista(), nom = ORDENES_LISTA.filter(function (x) { return x[0] === o; })[0][1];
     return '<div class="banner info small" style="margin:0 0 8px"><b>Orden de esta lista: ' + esc(nom.toLowerCase()) + '.</b> El renglón 1 es ' + (v[0] ? '#' + v[0].num + ' ' + esc(nombreVis(v[0])) : '—') +
-      (v[1] ? ', el 2 es #' + v[1].num + ' ' + esc(nombreVis(v[1])) : '') + '. Pega en ese orden o escribe el número de lista o el nombre en cada renglón.</div>';
+      (v[1] ? ', el 2 es #' + v[1].num + ' ' + esc(nombreVis(v[1])) : '') + '. ' + (tipo === 'carga' ? 'Pega una sola columna, un renglón por alumno, en ese orden.' : 'Pega en ese orden o escribe el número de lista o el nombre en cada renglón.') + '</div>';
   }
   function revisarPegado(el) {
     var visibles = alumnosVisibles();
@@ -2639,7 +2639,7 @@
     return '<h2>Alumnos (' + activos.length + ' activos)</h2><p class="muted small">La lista se ordena sola por orden alfabético (apellido paterno, materno y nombre) cada vez que agregas o corriges un alumno.</p>' +
       (activos.length > 1 ? '<div class="card stack"><b class="small">¿Cómo quieres ver la lista?</b>' + htmlSegmentos('orden-lista', 'Orden de la lista', ordenLista(), ORDENES_LISTA) +
         '<p class="muted small" style="margin:0">' + (ordenLista() === 'num' ? 'Es el orden oficial de la lista.' : 'Solo cambia cómo se ve y el orden en que capturas y pegas; el número de lista, el nombre guardado y las exportaciones no cambian. Se recuerda en este dispositivo para este grupo.') + '</p>' +
-        (vv.ambiguos ? '<div class="banner info small" style="margin:0">' + plural(vv.ambiguos, 'nombre no se puede separar', 'nombres no se pueden separar') + ' con certeza (tres palabras, partículas como DE/LA…), así que se muestra como está guardado.</div>' : '') + '</div>' : '') +
+        (vv.ambiguos ? '<div class="banner info small" style="margin:0">' + plural(vv.ambiguos, 'nombre no se puede separar', 'nombres no se pueden separar') + ' con certeza (tres palabras, partículas como DE/LA…): se muestran como están guardados, juntos al final y en su número de lista.</div>' : '') + '</div>' : '') +
       '<div class="list">' + (activos.length ? activos.map(fila).join('') : '<div class="item muted">Sin alumnos activos</div>') + '</div>' +
       (otros.length ? '<h3 style="margin-top:16px">Bajas y transferencias (' + otros.length + ')</h3><p class="muted small">Ya no aparecen en la lista ni en las calificaciones, pero su historial se conserva.</p><div class="list">' + otros.map(fila).join('') + '</div>' : '') +
       tarjetaAgregar();
