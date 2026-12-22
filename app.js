@@ -2367,10 +2367,14 @@
     pdf.setTextColor(0); pdf.setDrawColor(0);
     pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9);
     pdf.text('RESUMEN DE CALIFICACIONES', M, y); y += 8;
-    // Nombre: se reduce hasta 12 pt; si aun así no cabe, se recorta con puntos suspensivos
-    var tam = 20; pdf.setFont('helvetica', 'bold');
-    do { pdf.setFontSize(tam); tam -= 1; } while (tam >= 12 && ancho(limpio(d.nombre)) > CW);
-    pdf.text(recortar(d.nombre, CW), M, y); y += 7;
+    // Nombre: hasta dos renglones; se achica de 20 a 13 pt para que quepa y, solo si aun así sobra, el 2.º renglón termina en «...»
+    var tam = 20, lineas; pdf.setFont('helvetica', 'bold');
+    do { pdf.setFontSize(tam); lineas = pdf.splitTextToSize(limpio(d.nombre), CW); tam -= 1; } while (tam >= 13 && lineas.length > 2);
+    tam += 1;
+    if (lineas.length > 2) { var ult = lineas[1]; while (ult.length > 1 && ancho(ult + '...') > CW) ult = ult.slice(0, -1); lineas = [lineas[0], ult.replace(/\s+$/, '') + '...']; }
+    var interlinea = tam * 0.3528 * 1.2;
+    lineas.forEach(function (l, i) { pdf.text(l, M, y + i * interlinea); });
+    y += (lineas.length - 1) * interlinea + 7;
     pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10.5);
     var sub = [d.grupo, d.escuela, d.ciclo ? 'Ciclo ' + d.ciclo : ''].filter(Boolean).join('  ·  ');
     pdf.text(recortar(sub, CW), M, y); y += 5.5;
