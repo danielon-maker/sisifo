@@ -2325,20 +2325,127 @@
       return construirPdf(el, nombreArchivo);
     }).then(function (blob) {
       restaurar();
-      if (NATIVO) return blobABase64(blob).then(function (b64) { return compartirArchivoNativo(b64, nombreArchivo, 'Resumen de ' + a.nombre); });
-      var file = null;
-      try { file = new File([blob], nombreArchivo, { type: 'application/pdf' }); } catch (e) { /* navegadores viejos */ }
-      var url = URL.createObjectURL(blob);
-      var puedeCompartir = file && navigator.canShare && navigator.canShare({ files: [file] });
-      openModal('<div class="row"><h2 class="grow">PDF listo</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
-        '<p class="muted small">' + esc(nombreArchivo) + '</p>' +
-        (puedeCompartir ? '<button class="btn primary block" id="pdf-compartir">📤 Compartir o guardar</button><p class="muted small" style="margin:6px 0 12px">Desde ahí puedes mandarlo por WhatsApp, guardarlo en Archivos o imprimirlo.</p>' : '') +
-        '<a class="btn block' + (puedeCompartir ? '' : ' primary') + '" style="text-align:center;text-decoration:none" href="' + url + '" download="' + esc(nombreArchivo) + '" target="_blank" rel="noopener">⬇ Descargar / abrir</a>');
-      var b = document.getElementById('pdf-compartir');
-      if (b) b.addEventListener('click', function () {
-        navigator.share({ files: [file], title: 'Resumen de ' + a.nombre }).catch(function (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir; usa Descargar', true); });
-      });
+      return entregarPdf(blob, nombreArchivo, 'Resumen de ' + a.nombre);
     }).catch(function (e) { restaurar(); toast(e.message || 'No se pudo generar el PDF', true); });
+  }
+
+  /** Entrega un PDF ya armado: en la app de tiendas abre «compartir»; en el navegador, ventana con Compartir / Descargar. */
+  function entregarPdf(blob, nombreArchivo, titulo) {
+    if (NATIVO) return blobABase64(blob).then(function (b64) { return compartirArchivoNativo(b64, nombreArchivo, titulo); });
+    var file = null;
+    try { file = new File([blob], nombreArchivo, { type: 'application/pdf' }); } catch (e) { /* navegadores viejos */ }
+    var url = URL.createObjectURL(blob);
+    var puedeCompartir = file && navigator.canShare && navigator.canShare({ files: [file] });
+    openModal('<div class="row"><h2 class="grow">PDF listo</h2><button class="icon-btn" data-act="cerrar-modal">✕</button></div>' +
+      '<p class="muted small">' + esc(nombreArchivo) + '</p>' +
+      (puedeCompartir ? '<button class="btn primary block" id="pdf-compartir">📤 Compartir o guardar</button><p class="muted small" style="margin:6px 0 12px">Desde ahí puedes mandarlo por WhatsApp, guardarlo en Archivos o imprimirlo.</p>' : '') +
+      '<a class="btn block' + (puedeCompartir ? '' : ' primary') + '" style="text-align:center;text-decoration:none" href="' + url + '" download="' + esc(nombreArchivo) + '" target="_blank" rel="noopener">⬇ Descargar / abrir</a>');
+    var b = document.getElementById('pdf-compartir');
+    if (b) b.addEventListener('click', function () {
+      navigator.share({ files: [file], title: titulo }).catch(function (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir; usa Descargar', true); });
+    });
+  }
+
+  /**
+   * PDF de UNA hoja carta, solo texto (seleccionable, blanco y negro): identificación, calificaciones por campo,
+   * promedio y asistencia del periodo. Sin gráficas ni día por día. Si no caben los campos, se achican las filas;
+   * si aun así no caben, se omiten los últimos y la hoja lo dice. Nada se sale de la página.
+   * d = { nombre, grupo, escuela, ciclo, periodo, campos: [{ nombre, largo, cal }], promedio, asis: { asistio, posibles }, faltas, retardos, justificadas }
+   */
+  function construirPdfUnaHoja(d) {
+    var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'letter', orientation: 'portrait' });
+    var PW = pdf.internal.pageSize.getWidth(), PH = pdf.internal.pageSize.getHeight(), M = 18, CW = PW - 2 * M;
+    var limpio = function (t) { return String(t == null ? '' : t).replace(/[^\u0020-\u00FF]/g, '?'); }; // la letra del PDF solo trae Latin-1
+    var ancho = function (t) { return pdf.getTextWidth(t); };
+    var recortar = function (t, max) {
+      t = limpio(t);
+      if (ancho(t) <= max) return t;
+      while (t.length > 1 && ancho(t + '...') > max) t = t.slice(0, -1);
+      return t.replace(/\s+$/, '') + '...';
+    };
+    var y = M;
+    pdf.setTextColor(0); pdf.setDrawColor(0);
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(9);
+    pdf.text('RESUMEN DE CALIFICACIONES', M, y); y += 8;
+    // Nombre: se reduce hasta 12 pt; si aun así no cabe, se recorta con puntos suspensivos
+    var tam = 20; pdf.setFont('helvetica', 'bold');
+    do { pdf.setFontSize(tam); tam -= 1; } while (tam >= 12 && ancho(limpio(d.nombre)) > CW);
+    pdf.text(recortar(d.nombre, CW), M, y); y += 7;
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10.5);
+    var sub = [d.grupo, d.escuela, d.ciclo ? 'Ciclo ' + d.ciclo : ''].filter(Boolean).join('  ·  ');
+    pdf.text(recortar(sub, CW), M, y); y += 5.5;
+    pdf.setFont('helvetica', 'bold'); pdf.text(recortar('Periodo: ' + d.periodo, CW), M, y); y += 4;
+    pdf.setLineWidth(0.5); pdf.line(M, y, PW - M, y); y += 7;
+
+    // Espacio para la asistencia y el pie (se reserva primero) y el resto es de la tabla
+    var altoAsis = 30, altoPie = 10;
+    var libre = PH - M - altoPie - altoAsis - y;
+    var n = d.campos.length, filaProm = 1, minFila = 5.5, maxFila = 10;
+    var rh = Math.min(maxFila, libre / (n + 1 + filaProm));
+    var omitidos = 0, visibles = d.campos;
+    if (rh < minFila) {
+      rh = minFila;
+      var caben = Math.max(0, Math.floor(libre / rh) - 2 - filaProm); // encabezado + promedio + aviso
+      visibles = d.campos.slice(0, caben); omitidos = n - caben;
+    }
+    var fs = Math.max(8, Math.min(12, rh * 1.35)); // pt
+    var colCal = 34, colNom = CW - colCal - 4;
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(fs);
+    pdf.text('Campo formativo / materia', M + 2, y + rh * 0.68); pdf.text('Calificación', PW - M - 2, y + rh * 0.68, { align: 'right' });
+    pdf.setLineWidth(0.3); pdf.line(M, y + rh, PW - M, y + rh); y += rh;
+    var fmt = function (v) { return v == null || isNaN(v) ? 'Sin calificar' : (Math.round(v * 10) / 10).toFixed(1); };
+    visibles.forEach(function (c) {
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(fs);
+      var nom = limpio(c.largo || c.nombre);
+      if (ancho(nom) > colNom) nom = limpio(c.nombre); // si no cabe el nombre completo, el corto
+      pdf.text(recortar(nom, colNom), M + 2, y + rh * 0.68);
+      pdf.setFont('helvetica', c.cal == null ? 'normal' : 'bold');
+      pdf.text(fmt(c.cal), PW - M - 2, y + rh * 0.68, { align: 'right' });
+      pdf.setLineWidth(0.1); pdf.line(M, y + rh, PW - M, y + rh); y += rh;
+    });
+    if (omitidos) {
+      pdf.setFont('helvetica', 'italic'); pdf.setFontSize(8);
+      pdf.text('Faltan ' + omitidos + ' campo' + (omitidos === 1 ? '' : 's') + ' que no caben en una hoja; usa el PDF detallado.', M + 2, y + rh * 0.68); y += rh;
+    }
+    pdf.setLineWidth(0.5); pdf.line(M, y, PW - M, y);
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(fs + 1);
+    pdf.text('Promedio del periodo', M + 2, y + rh * 0.72); pdf.text(fmt(d.promedio), PW - M - 2, y + rh * 0.72, { align: 'right' });
+    y += rh + 1; pdf.setLineWidth(0.5); pdf.line(M, y, PW - M, y); y += 9;
+
+    pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.text('Asistencia', M, y); y += 6;
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(10.5);
+    if (d.asis && d.asis.posibles) {
+      pdf.text('Asistencias: ' + d.asis.asistio + ' de ' + d.asis.posibles + ' días de clase (' + Math.round(d.asis.asistio / d.asis.posibles * 100) + '%)', M, y); y += 5.5;
+      pdf.text('Faltas: ' + d.faltas + '    Retardos: ' + d.retardos + '    Justificadas: ' + d.justificadas, M, y);
+    } else {
+      pdf.text('Sin días de clase registrados en este periodo.', M, y);
+    }
+    pdf.setFontSize(8); pdf.setTextColor(90);
+    pdf.text('Generado con Sísifo (app.sisifo.mx) · ' + limpio(d.fecha || ''), M, PH - M);
+    if (pdf.getNumberOfPages() !== 1) throw new Error('El resumen de una hoja salió con más de una página');
+    return pdf.output('blob');
+  }
+
+  function pdfResumenUnaHoja(btn) {
+    var a = S.data.alumnos.filter(function (x) { return x.id === S.resumen.id; })[0];
+    var p = periodo();
+    var Z = a && p ? Calc.resumenAlumno(S.data, a.id, S.periodoId) : null;
+    var f = Z && Z.actual ? Z.actual.fila : null;
+    if (!f) { toast('Este alumno no tiene calificaciones en este periodo', true); return; }
+    var nombreArchivo = ('Resumen una hoja ' + a.nombre + ' ' + S.data.grupo.nombre + ' ' + p.nombre).replace(/[^\wÁÉÍÓÚÑáéíóúñ ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 100) + '.pdf';
+    var txt = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Generando…';
+    var hoy = new Date();
+    var info = {
+      nombre: a.nombre, grupo: S.data.grupo.nombre, escuela: S.data.escuela ? S.data.escuela.nombre : '', ciclo: S.data.grupo.ciclo || '', periodo: p.nombre,
+      campos: CAMPOS().map(function (c) { return { nombre: c.nombre, largo: c.largo, cal: f.campos[c.id] ? f.campos[c.id].cal : null }; }),
+      promedio: f.promedio, asis: f.asis, faltas: Z.faltas.length, retardos: Z.retardos.length, justificadas: Z.justificadas.length,
+      fecha: hoy.getDate() + '/' + (hoy.getMonth() + 1) + '/' + hoy.getFullYear()
+    };
+    cargarScript('vendor/jspdf.umd.min.js', 'jspdf').then(function () {
+      return entregarPdf(construirPdfUnaHoja(info), nombreArchivo, 'Resumen de ' + a.nombre);
+    }).catch(function (e) { toast(e.message || 'No se pudo generar el PDF', true); })
+      .then(function () { btn.disabled = false; btn.textContent = txt; });
   }
 
   // ===================== Resumen de un alumno =====================
@@ -2354,7 +2461,7 @@
     if (!a) return '<div class="banner warn">Alumno no encontrado.</div>';
     var p = periodo(), w = S.data.grupo.pesos;
     var Z = Calc.resumenAlumno(S.data, a.id, S.periodoId);
-    var html = '<div class="row no-print" data-html2canvas-ignore="true" style="margin-bottom:8px"><button class="btn ghost" data-act="resumen-volver">‹ Volver</button><span class="grow"></span>' + (puede('descargar') ? '<button class="btn" data-act="resumen-pdf">📄 Guardar PDF</button>' : '') + '</div>' +
+    var html = '<div class="row no-print" data-html2canvas-ignore="true" style="margin-bottom:8px;flex-wrap:wrap;gap:6px"><button class="btn ghost" data-act="resumen-volver">‹ Volver</button><span class="grow"></span>' + (puede('descargar') ? (a.activo && Z.actual && Z.actual.fila ? '<button class="btn" data-act="resumen-pdf-una">📄 PDF de una hoja</button>' : '') + '<button class="btn" data-act="resumen-pdf">📄 PDF detallado</button>' : '') + '</div>' +
       '<div class="card"><div class="muted small">' + esc(S.data.grupo.nombre) + (S.data.escuela ? ' · ' + esc(S.data.escuela.nombre) : '') + ' · Ciclo ' + esc(S.data.grupo.ciclo || '') + '</div>' +
       '<h2 style="margin:4px 0">' + esc(a.nombre) + '</h2><div class="muted small">' + (a.activo ? 'Número de lista ' + a.num : '<b>' + esc(ESTADO_ALUMNO[a.estado]) + '</b>' + (a.fechaBaja ? ' el ' + esc(fmtDate(a.fechaBaja)) : '') + (a.nota ? ' · ' + esc(a.nota) : '')) + '</div></div>';
     if (!a.activo) return html + '<div class="banner info">El alumno ya no está activo en el grupo; sus calificaciones no se calculan.</div>';
@@ -3683,6 +3790,7 @@
     'resumen-abrir': function (el) { abrirResumen(el.dataset.id); },
     'resumen-volver': function () { var v = S.resumen && S.resumen.volver; S.view = v ? v.view : 'calificaciones'; S.mas = v ? v.mas : null; Hist.volver = true; render(); },
     'resumen-pdf': function (el) { pdfResumen(el); },
+    'resumen-pdf-una': function (el) { pdfResumenUnaHoja(el); },
     exportar: exportar,
 
     // Disciplina
