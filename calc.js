@@ -22,7 +22,7 @@
 
   /** Índices rápidos sobre los datos crudos del grupo. */
   function indexar(d) {
-    var ix = { sinClase: {}, asis: {}, entregas: {}, resultados: {}, disciplina: {}, carga: {}, puntos: {}, boleta: {} };
+    var ix = { sinClase: {}, asis: {}, entregas: {}, resultados: {}, disciplina: {}, carga: {}, puntos: {}, boleta: {}, comp: {}, compNotas: {} };
     (d.puntos || []).forEach(function (r) {
       var k = r[0] + '|' + r[1] + '|' + (r[2] || '');
       (ix.puntos[k] = ix.puntos[k] || {})[r[3]] = r[4];
@@ -31,6 +31,9 @@
       var k = r[0] + '|' + r[1] + '|' + r[2];
       ix.boleta[k] = { nota: r[3] == null || r[3] === '' ? null : Number(r[3]), obs: r[4] || '' };
     });
+    // Partes de especialista: por trimestre y campo, y la nota de cada alumno en cada parte.
+    (d.componentes || []).forEach(function (r) { (ix.comp[r.periodoId + '|' + r.campo] = ix.comp[r.periodoId + '|' + r.campo] || []).push({ clave: r.clave, nombre: r.nombre, peso: Number(r.peso) || 0 }); });
+    (d.componenteNotas || []).forEach(function (r) { var k = r[0] + '|' + r[1] + '|' + r[2]; if (r[4] != null && r[4] !== '') (ix.compNotas[k] = ix.compNotas[k] || {})[r[3]] = Number(r[4]); });
     d.diasSinClase.forEach(function (x) { ix.sinClase[x.fecha] = x.motivo || 'Sin clase'; });
     d.asistencia.forEach(function (r) { (ix.asis[r[0]] = ix.asis[r[0]] || {})[r[1]] = r[2]; });
     d.entregas.forEach(function (r) { (ix.entregas[r[0]] = ix.entregas[r[0]] || {})[r[1]] = r[2]; });
@@ -158,6 +161,10 @@
         // Calificación de la boleta capturada a mano (trimestre que ya pasó y del que solo se tiene el final): manda.
         var vf = pc.final[al.id], hayFinal = vf != null && vf !== '';
         var cal = hayFinal ? Number(vf) : sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
+        // Notas de especialistas: (100 − suma de porcentajes) % de lo calculado + cada parte por su porcentaje.
+        // Si a un alumno le falta la nota de una parte, esa parte no cuenta y el resto se reescala.
+        var esp = hayFinal ? null : especialistas(ix.comp[p.id + '|' + c.id], ix.compNotas, p.id, c.id, al.id, cal);
+        if (esp) cal = esp.cal;
         var bol = ix.boleta[p.id + '|' + al.id + '|' + c.id] || null;
         var nota = bol && bol.nota != null && !isNaN(bol.nota) ? bol.nota : null;
         if (bol && bol.obs) hayObs = true;
@@ -174,6 +181,7 @@
           extras: extras,
           // parcial: a la calificación todavía le faltan partes (sin examen, sin trabajos o sin lista)
           parcial: !hayFinal && cal != null && faltan.length > 0, faltan: hayFinal ? [] : faltan,
+          esp: esp, faltaEsp: esp ? esp.faltan : [],
           final: hayFinal,
           cal: cal,
           // Cierre de boleta: la entera que eligió la maestra es la oficial; el decimal queda de referencia.
@@ -202,6 +210,28 @@
     resumen.PROM = distribucion(filas.map(function (f) { return f.promedioOficial != null ? f.promedioOficial : f.promedio; }));
 
     return { campos: CAMPOS, conceptos: EXTRAS, periodo: p, dias: dias, posiblesAsis: posiblesAsis, hayBoleta: hayBoleta, hayObs: hayObs, porCampo: porCampo, alumnos: filas, resumen: resumen };
+  }
+
+  /**
+   * Mezcla la calificación calculada (base) con las partes de especialista.
+   * base = null (materia sin datos propios): cuenta solo lo que haya de las partes.
+   * Devuelve null si la materia no tiene partes; si ninguna parte tiene nota ni hay base, cal queda como estaba (base).
+   */
+  function especialistas(partes, notas, periodoId, campo, alumnoId, base) {
+    if (!partes || !partes.length) return null;
+    var suma = 0; partes.forEach(function (x) { suma += x.peso; });
+    var pesoBase = Math.max(0, 100 - suma);
+    var con = [], faltan = [], acum = 0, pesoCon = 0;
+    var det = partes.map(function (x) {
+      var v = (notas[periodoId + '|' + campo + '|' + x.clave] || {})[alumnoId];
+      var hay = v != null;
+      if (hay) { acum += v * x.peso; pesoCon += x.peso; } else faltan.push(x.nombre);
+      return { clave: x.clave, nombre: x.nombre, peso: x.peso, nota: hay ? v : null };
+    });
+    var aporteBase = base != null ? base * pesoBase : 0, pBase = base != null ? pesoBase : 0;
+    var den = pBase + pesoCon;
+    var cal = den > 0 ? (aporteBase + acum) / den : base;
+    return { cal: cal, partes: det, faltan: faltan, pesoBase: pesoBase, base: base };
   }
 
   /** Redondeo a un decimal, el mismo que se muestra en pantalla. */

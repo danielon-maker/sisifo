@@ -754,3 +754,11 @@ small.pend { font-style: italic; }
 .bol-item .row { gap: 10px; }
 .bol-item select.bol-nota { width: 84px; min-height: 44px; text-align: center; text-align-last: center; flex: none; }
 .bol-item input.bol-obs { width: 100%; min-height: 44px; box-sizing: border-box; font-size: var(--fs-md); }
+
+/* Notas de especialistas */
+.esp-parte { gap: 8px; }
+.esp-parte input[type=text] { min-height: 44px; min-width: 0; box-sizing: border-box; font-size: var(--fs-md); }
+.esp-parte input.esp-peso { width: 64px; min-height: 44px; text-align: center; flex: none; box-sizing: border-box; font-size: var(--fs-md); }
+.esp-parte .btn.icon { min-width: 44px; min-height: 44px; flex: none; }
+input.esp-nota { width: 72px; min-height: 44px; text-align: center; flex: none; box-sizing: border-box; font-size: var(--fs-md); }
+.aviso-esp { color: var(--warn, #b45309); font-weight: 600; }

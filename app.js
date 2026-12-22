@@ -606,6 +606,11 @@
       d.boleta = (d.boleta || []).filter(function (r) { return !(r[0] === p.periodoId && ids[r[1] + '|' + r[2]]); })
         .concat(p.registros.filter(function (r) { return r.nota != null || r.observacion; }).map(function (r) { return [p.periodoId, r.alumnoId, r.campo, r.nota == null ? null : r.nota, r.observacion || '']; }));
     },
+    saveComponenteNotas: function (d, p) {
+      var ids = {}; p.registros.forEach(function (r) { ids[r.alumnoId] = 1; });
+      d.componenteNotas = (d.componenteNotas || []).filter(function (r) { return !(r[0] === p.periodoId && r[1] === p.campo && r[2] === p.clave && ids[r[3]]); })
+        .concat(p.registros.filter(function (r) { return r.nota != null; }).map(function (r) { return [p.periodoId, p.campo, p.clave, r.alumnoId, r.nota]; }));
+    },
     savePuntos: function (d, p) {
       var m = p.materia || '';
       d.puntos = d.puntos.filter(function (r) { return !(r[0] === p.periodoId && r[1] === p.concepto && (r[2] || '') === m); })
@@ -1379,7 +1384,7 @@
   // y se evita mandar capturas que el servidor va a rechazar. Leer y descargar nunca se bloquea.
   var ESCRITURAS_CON_LICENCIA = ['saveAttendance', 'setDaySinClase', 'saveActivity', 'deleteActivity', 'saveEntregas', 'saveExam', 'deleteExam',
     'saveDisciplina', 'saveCarga', 'savePuntos', 'saveSuplencia', 'solicitarEscuela', 'saveGroup', 'saveStudents', 'saveMaterias',
-    'deleteMateria', 'savePeriodos', 'saveGroupSettings', 'deleteConcepto', 'applySepCalendar', 'saveBoleta'];
+    'deleteMateria', 'savePeriodos', 'saveGroupSettings', 'deleteConcepto', 'applySepCalendar', 'saveBoleta', 'saveComponentes', 'saveComponenteNotas'];
   function acceso() { return (S.user && S.user.acceso) || { nivel: 'completo', origen: '' }; }
   function enLectura() { return acceso().nivel === 'lectura'; }
   function marcarLectura() {
@@ -2142,15 +2147,16 @@
     if (!p) return '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
     var R = Calc.calcular(S.data, p.id);
     var w = S.data.grupo.pesos;
-    var especiales = ['TODOS', 'GRAF', 'RIESGO', 'BOLETA'];
+    var especiales = ['TODOS', 'GRAF', 'RIESGO', 'BOLETA', 'ESP'];
     var tab = especiales.indexOf(S.cal.tab) >= 0 ? S.cal.tab : (campoValido(S.cal.tab) === S.cal.tab ? S.cal.tab : 'TODOS');
     var enRiesgo = Calc.riesgo(S.data, p.id);
     var html = '<div class="chips" style="margin-bottom:8px"><button class="chip' + (tab === 'TODOS' ? ' active' : '') + '" data-act="cal-tab" data-v="TODOS">Resumen</button>' +
       '<button class="chip' + (tab === 'RIESGO' ? ' active' : '') + '" data-act="cal-tab" data-v="RIESGO">⚠️ En riesgo (' + enRiesgo.length + ')</button>' +
       '<button class="chip' + (tab === 'GRAF' ? ' active' : '') + '" data-act="cal-tab" data-v="GRAF">📊 Gráficas</button>' +
-      '<button class="chip' + (tab === 'BOLETA' ? ' active' : '') + '" data-act="cal-tab" data-v="BOLETA">🎓 Cierre de boleta</button></div>' +
+      '<button class="chip' + (tab === 'BOLETA' ? ' active' : '') + '" data-act="cal-tab" data-v="BOLETA">🎓 Cierre de boleta</button>' +
+      '<button class="chip' + (tab === 'ESP' ? ' active' : '') + '" data-act="cal-tab" data-v="ESP">🧑‍🏫 Especialistas</button></div>' +
       '<div class="chips" style="margin-bottom:10px">' + CAMPOS().map(function (c) { return '<button class="chip' + (tab === c.id ? ' active' : '') + '" data-act="cal-tab" data-v="' + c.id + '">' + c.nombre + '</button>'; }).join('') + '</div>';
-    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="grow">' + (tab === 'GRAF' || tab === 'BOLETA' ? '' : '<b>Resumen</b> ' + ayuda('Toca a un alumno para ver su resumen completo.', 'Resumen')) + '</span>' +
+    html += '<div class="row nowrap" style="margin-bottom:6px"><span class="grow">' + (tab === 'GRAF' || tab === 'BOLETA' || tab === 'ESP' ? '' : '<b>Resumen</b> ' + ayuda('Toca a un alumno para ver su resumen completo.', 'Resumen')) + '</span>' +
       '<button class="icon-btn info-btn' + (S.cal.info ? ' active' : '') + '" data-act="cal-info" title="Cómo se calcula" aria-label="Cómo se calcula">ⓘ</button></div>';
     if (S.cal.info) {
       html += '<div class="card small" style="padding:10px 12px"><b>' + esc(p.nombre) + '</b> · ' + R.posiblesAsis + ' días de clase<br>' +
@@ -2168,6 +2174,7 @@
     });
 
     if (tab === 'BOLETA') return html + viewBoleta(R, p);
+    if (tab === 'ESP') return html + viewEspecialistas(R, p);
     if (tab === 'RIESGO') return html + viewRiesgo(enRiesgo, p);
     if (tab === 'GRAF') return html + viewGraficas(R, p);
     if (tab === 'TODOS') {
@@ -2176,7 +2183,7 @@
         filasVisibles(R.alumnos).map(function (f) {
           var dp = f.disc.puntos;
           return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(nombreVis(f.alumno)) + '</td>' +
-            CAMPOS().map(function (c) { var x = f.campos[c.id]; return '<td>' + boletaHtml(x, R.hayBoleta) + (x.parcial && x.oficial == null ? '<sup class="muted" title="Parcial: falta ' + x.faltan.join(', ') + '">*</sup>' : '') + '</td>'; }).join('') +
+            CAMPOS().map(function (c) { var x = f.campos[c.id]; return '<td>' + boletaHtml(x, R.hayBoleta) + (x.parcial && x.oficial == null ? '<sup class="muted" title="Parcial: falta ' + x.faltan.join(', ') + '">*</sup>' : '')+ (x.faltaEsp.length ? '<sup class="aviso-esp" title="Falta nota de ' + esc(x.faltaEsp.join(', ')) + '">*</sup>' : '') + '</td>'; }).join('') +
             '<td><span class="g ' + nivel(f.disc.efectivos / f.disc.max * 10) + '">' + f.disc.efectivos + '</span></td><td>' + promBoletaHtml(f, R.hayBoleta) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     } else {
@@ -2230,6 +2237,54 @@
           '<input type="text" class="bol-obs" maxlength="300" data-input="bol-obs" data-id="' + a.id + '" placeholder="Observaciones para la familia (opcional)" aria-label="Observaciones de ' + esc(a.nombre) + '" value="' + esc(v.obs) + '"></div>';
       }).join('') + '</div>' +
       '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="bol-guardar">Guardar ' + esc(campoNombre(B.campo)) + '</button></div></div>';
+  }
+
+  // ----- Notas de especialistas (Inglés, Artes…): partes de un campo con su porcentaje y la nota de cada alumno -----
+  function partesDe(periodoId, campo) { return (S.data.componentes || []).filter(function (r) { return r.periodoId === periodoId && r.campo === campo; }); }
+  function viewEspecialistas(R, p) {
+    var campos = CAMPOS();
+    var E = S.cal.esp || (S.cal.esp = { campo: null, clave: null, key: null, partes: [], v: {} });
+    if (!E.campo || !campos.some(function (c) { return c.id === E.campo; })) { E.campo = campos[0] ? campos[0].id : null; E.key = null; }
+    if (!E.campo) return '<div class="banner warn">Primero elige las materias del grupo en Más.</div>';
+    var guardadas = partesDe(p.id, E.campo);
+    if (!guardadas.some(function (x) { return x.clave === E.clave; }) && (E.clave != null || guardadas[0])) { E.clave = guardadas[0] ? guardadas[0].clave : null; E.key = null; }
+    var key = S.grupoId + '|' + p.id + '|' + E.campo + '|' + E.clave + '|' + (S.data.componentes || []).length + '|' + (S.data.componenteNotas || []).length;
+    if (E.key && E.key !== key && S.dirty && E.key.indexOf(S.grupoId + '|' + p.id + '|' + E.campo + '|' + E.clave + '|') === 0) E.key = key;
+    if (E.key !== key) {
+      E.partes = guardadas.map(function (x) { return { clave: x.clave, nombre: x.nombre, peso: String(x.peso) }; });
+      E.v = {};
+      (S.data.componenteNotas || []).forEach(function (r) { if (r[0] === p.id && r[1] === E.campo && r[2] === E.clave) E.v[r[3]] = String(r[4]); });
+      E.key = key; S.dirty = false;
+    }
+    var titular = !esSup();
+    var html = '<div class="row nowrap" style="margin-bottom:6px"><b class="grow">Especialistas · ' + esc(p.nombre) + '</b>' +
+      ayuda('Si otra persona da una parte de la materia (por ejemplo Inglés dentro de Lenguajes), agrégala con su porcentaje. Luego captura su nota de 0 a 10 de cada alumno. La materia vale lo que quede del porcentaje más cada parte por el suyo. Si a un alumno le falta la nota, esa parte no cuenta y se avisa «falta nota de…».', 'Notas de especialistas') + '</div>' +
+      '<div class="chips" style="margin-bottom:10px">' + campos.map(function (c) { return '<button class="chip' + (c.id === E.campo ? ' active' : '') + '" data-act="esp-campo" data-v="' + esc(c.id) + '">' + esc(c.nombre) + '</button>'; }).join('') + '</div>';
+    var suma = E.partes.reduce(function (s, x) { return s + (Number(x.peso) || 0); }, 0);
+    html += '<div class="card stack"><b>Partes de ' + esc(campoNombre(E.campo)) + '</b>' +
+      (E.partes.length ? '' : '<p class="muted small" style="margin:0">Todavía no hay partes de especialista en este trimestre.</p>') +
+      E.partes.map(function (x, i) {
+        return '<div class="row nowrap esp-parte"><input type="text" maxlength="40" class="grow" data-input="esp-nombre" data-i="' + i + '" placeholder="Nombre (ej. Inglés)" aria-label="Nombre de la parte" value="' + esc(x.nombre) + '"' + (titular ? '' : ' disabled') + '>' +
+          '<input type="number" inputmode="numeric" min="1" max="100" class="esp-peso" data-input="esp-peso" data-i="' + i + '" aria-label="Porcentaje de ' + esc(x.nombre || 'la parte') + '" value="' + esc(x.peso) + '"' + (titular ? '' : ' disabled') + '><span>%</span>' +
+          (titular ? '<button class="btn icon" data-act="esp-quitar" data-i="' + i + '" aria-label="Quitar parte">✕</button>' : '') + '</div>';
+      }).join('') +
+      '<div class="muted small" id="esp-suma">Las partes suman ' + suma + '%; la materia conserva ' + Math.max(0, 100 - suma) + '%.</div>' +
+      (titular ? '<div class="row">' + (E.partes.length < 6 ? '<button class="btn" data-act="esp-agregar">+ Agregar parte</button>' : '') + '<button class="btn primary" data-act="esp-guardar-partes">Guardar partes</button></div>' +
+        '<p class="muted small" style="margin:0">Al quitar una parte se borran sus notas.</p>' : '<p class="muted small" style="margin:0">Solo la titular cambia las partes.</p>') + '</div>';
+    if (!guardadas.length) return html;
+    html += '<div class="chips" style="margin:10px 0">' + guardadas.map(function (x) { return '<button class="chip' + (x.clave === E.clave ? ' active' : '') + '" data-act="esp-parte" data-v="' + esc(x.clave) + '">' + esc(x.nombre) + ' · ' + x.peso + '%</button>'; }).join('') + '</div>';
+    var porId = {}; R.alumnos.forEach(function (f) { porId[f.alumno.id] = f; });
+    var sin = alumnosVisibles().filter(function (a) { return E.v[a.id] == null || E.v[a.id] === ''; }).length;
+    var parte = guardadas.filter(function (x) { return x.clave === E.clave; })[0];
+    html += '<div class="muted small" style="margin-bottom:8px">Notas de <b>' + esc(parte.nombre) + '</b> (0 a 10). Sin nota: <b>' + sin + '</b></div><div class="list">' +
+      alumnosVisibles().map(function (a) {
+        var f = porId[a.id], x = f ? f.campos[E.campo] : null;
+        return '<div class="item"><div class="row nowrap"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) +
+          '<small>' + (x && x.cal != null ? 'Materia: <b>' + fmt1(x.cal) + '</b>' : 'Sin calificación') + (x && x.faltaEsp.length ? ' · <span class="aviso-esp">falta nota de ' + esc(x.faltaEsp.join(', ')) + '</span>' : '') + '</small></div>' +
+          '<input type="text" inputmode="decimal" class="esp-nota" data-input="esp-nota" data-id="' + a.id + '" aria-label="Nota de ' + esc(parte.nombre) + ' de ' + esc(a.nombre) + '" placeholder="—" value="' + esc(E.v[a.id] == null ? '' : E.v[a.id]) + '"></div></div>';
+      }).join('') + '</div>' +
+      '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="esp-guardar-notas">Guardar notas de ' + esc(parte.nombre) + '</button></div></div>';
+    return html;
   }
 
   function viewRiesgo(lista, p) {
@@ -2296,6 +2351,7 @@
       if (x.cal == null) { html += '<p class="muted small" style="margin:6px 0 0">Sin examen ni trabajos en este trimestre; no se califica.</p></div>'; return; }
       if (x.final) { html += '<p class="muted small" style="margin:6px 0 0">Es la calificación de la boleta que capturaste en la guía; no se calcula con exámenes ni trabajos.</p></div>'; return; }
       if (x.parcial) html += '<p class="muted small" style="margin:6px 0 0">Calificación parcial: todavía no hay ' + x.faltan.join(' ni ') + ' en este trimestre, así que su porcentaje se reparte entre lo que sí hay.</p>';
+      if (x.esp) html += '<p class="muted small" style="margin:6px 0 0">Especialistas: ' + x.esp.partes.map(function (q) { return esc(q.nombre) + ' (' + q.peso + '%) ' + (q.nota == null ? '—' : fmt1(q.nota)); }).join(' · ') + '. La materia conserva ' + x.esp.pesoBase + '%.' + (x.faltaEsp.length ? ' <b class="aviso-esp">Falta nota de ' + esc(x.faltaEsp.join(', ')) + '</b>; mientras tanto se calcula sin esa parte.' : '') + '</p>';
       html += '<table style="margin-top:6px"><thead><tr><th class="left">Parte</th><th>Obtuvo</th><th>Aporta</th></tr></thead><tbody>' +
         fila('Examen', x.examen.pesoEf, x.examen.reactivos == null ? 'Sin examen' : x.examen.aciertos == null ? 'Faltó' : x.examen.aciertos + '/' + x.examen.reactivos, x.examen.pts) +
         fila('Trabajos', x.trabajos.pesoEf, x.trabajos.posibles ? fmt1(x.trabajos.hechos).replace('.0', '') + '/' + x.trabajos.posibles : 'Sin trabajos', x.trabajos.pts) +
@@ -3948,6 +4004,36 @@
     'cal-tab': function (el) { S.cal.tab = el.dataset.v; render(); window.scrollTo(0, 0); },
     'cal-detalle': function (el) { abrirResumen(el.dataset.id); },
     'bol-campo': function (el) { if (!confirmLeave()) return; S.cal.bol.campo = el.dataset.v; S.cal.bol.key = null; render(); },
+    'esp-campo': function (el) { if (!confirmLeave()) return; S.cal.esp.campo = el.dataset.v; S.cal.esp.clave = null; S.cal.esp.key = null; render(); },
+    'esp-parte': function (el) { if (!confirmLeave()) return; S.cal.esp.clave = el.dataset.v; S.cal.esp.key = null; render(); },
+    'esp-agregar': function () { var E = S.cal.esp; if (E.partes.length < 6) { E.partes.push({ clave: null, nombre: '', peso: '' }); S.dirty = true; render(); } },
+    'esp-quitar': function (el) {
+      var E = S.cal.esp, i = Number(el.dataset.i), x = E.partes[i];
+      var quitar = function () { E.partes.splice(i, 1); S.dirty = true; render(); };
+      if (x && x.clave) Dlg.confirmar({ titulo: '¿Quitar «' + (x.nombre || 'esta parte') + '»?', texto: 'Al guardar, se borran las notas que ya capturaste de esta parte.', no: 'Cancelar', si: 'Quitar', peligro: true }).then(function (ok) { if (ok) quitar(); });
+      else quitar();
+    },
+    'esp-guardar-partes': function (el) {
+      var E = S.cal.esp, pB = periodo(), suma = 0, mal = null;
+      var comps = E.partes.map(function (x) {
+        var peso = Number(x.peso), nombre = String(x.nombre || '').trim();
+        if (!nombre || !(peso >= 1 && peso <= 100) || Math.round(peso) !== peso) mal = 'Cada parte necesita nombre y un porcentaje entero de 1 a 100.';
+        suma += peso;
+        var o = { nombre: nombre, peso: peso }; if (x.clave) o.clave = x.clave; return o;
+      });
+      if (mal) return toast(mal, true);
+      if (suma > 100) return toast('Las partes suman ' + suma + '%. No pueden pasar de 100%.', true);
+      busy(el, api('saveComponentes', { grupoId: S.grupoId, periodoId: S.periodoId, campo: E.campo, componentes: comps }), 'Partes guardadas').then(function () { S.dirty = false; E.key = null; return refresh(); }).then(function () { render(); });
+    },
+    'esp-guardar-notas': function (el) {
+      var E = S.cal.esp, pB = periodo();
+      var regs = alumnosActivos().map(function (a) { var v = E.v[a.id]; return { alumnoId: a.id, nota: v == null || String(v).trim() === '' ? null : Number(String(v).replace(',', '.')) }; });
+      var mala = regs.filter(function (r) { return r.nota != null && (isNaN(r.nota) || r.nota < 0 || r.nota > 10 || Math.round(r.nota * 10) !== r.nota * 10); });
+      if (mala.length) return toast('Las notas van de 0 a 10, con un decimal como máximo. Revísalas.', true);
+      var pant = guiaPantalla(), clave = E.clave, nom = (partesDe(S.periodoId, E.campo).filter(function (x) { return x.clave === clave; })[0] || {}).nombre || '';
+      guardarCaptura(el, 'saveComponenteNotas', { grupoId: S.grupoId, periodoId: S.periodoId, campo: E.campo, clave: clave, registros: regs }, 'esp|' + S.grupoId + '|' + S.periodoId + '|' + E.campo + '|' + clave, nom + ' ' + campoNombre(E.campo) + ' · ' + (pB ? pB.nombre : ''), 'Notas guardadas')
+        .then(function () { if (guiaPantalla() === pant) { S.dirty = false; E.key = null; } render(); });
+    },
     'bol-guardar': function (el) {
       var B = S.cal.bol, pB = periodo(), esc6 = Calc.escalaBoleta(S.data.grupo.grado);
       var regs = alumnosActivos().map(function (a) {
@@ -4401,6 +4487,13 @@
       var r = Number(S.ex.reactivos), small = t.parentNode.querySelector('small');
       if (small) small.textContent = t.value === '' ? 'Faltó / sin capturar' : (r ? 'Calificación ' + fmt1(Number(t.value) / r * 10) : '');
     }
+    else if (k === 'esp-nombre') { S.cal.esp.partes[Number(t.dataset.i)].nombre = t.value; S.dirty = true; }
+    else if (k === 'esp-peso') {
+      S.cal.esp.partes[Number(t.dataset.i)].peso = t.value; S.dirty = true;
+      var sm = S.cal.esp.partes.reduce(function (s, x) { return s + (Number(x.peso) || 0); }, 0), el2 = document.getElementById('esp-suma');
+      if (el2) el2.textContent = 'Las partes suman ' + sm + '%; la materia conserva ' + Math.max(0, 100 - sm) + '%.';
+    }
+    else if (k === 'esp-nota') S.cal.esp.v[t.dataset.id] = t.value;
     else if (k === 'bol-nota') S.cal.bol.v[t.dataset.id].nota = t.value;
     else if (k === 'bol-obs') S.cal.bol.v[t.dataset.id].obs = t.value;
     else if (k === 'disc') S.disc.valores[t.dataset.id] = t.value;
