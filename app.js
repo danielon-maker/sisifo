@@ -767,15 +767,33 @@
     registrarVista();
   }
 
+  /** Botón de la barra con el periodo activo; abre el selector propio (acción 'periodo-elegir'). */
+  function periodoBoton(periodos) {
+    var act = periodos.filter(function (p) { return p.id === S.periodoId; })[0];
+    var nombre = act ? act.nombre : 'Periodo';
+    return '<button type="button" class="periodo-btn" data-act="periodo-elegir" aria-haspopup="dialog" aria-label="Periodo: ' + esc(nombre) + '. Cambiar" title="Cambiar de periodo"><span>' + esc(nombre) + '</span><span class="periodo-flecha" aria-hidden="true">▾</span></button>';
+  }
+
+  /** Cambia el periodo de trabajo. Con cambios sin guardar pregunta; si se confirma, confirmLeave() repite esta misma llamada. */
+  function cambiarPeriodo(id, gid) {
+    if (id === S.periodoId) return;
+    // el diálogo (y el aviso de cambios) pueden tardar: el grupo y la opción deben seguir siendo los mismos
+    var p = S.data && S.grupoId === gid ? S.data.periodos.filter(function (x) { return x.id === id; })[0] : null;
+    if (!p || p.inicio > today()) return;
+    if (!confirmLeave()) return;
+    // otro trimestre: la guía ya no apunta al de antes ni al paso de esta pantalla
+    if (S.guia) { S.guia.activa = false; S.guia.paso = null; S.guia.pid = id; }
+    S.periodoId = id; S.ex.key = null; S.disc.key = null; S.carga.key = null; S.trab.editing = null; render();
+    // el diálogo devolvió el foco al botón anterior, que render() ya reemplazó
+    var nuevo = $app.querySelector('.periodo-btn'); if (nuevo) { try { nuevo.focus({ preventScroll: true }); } catch (x) { /* nada */ } }
+  }
+
   function renderShell(content, withNav) {
     var g = S.groups.filter(function (x) { return x.id === S.grupoId; })[0];
     var periodos = S.data && withNav ? S.data.periodos : [];
     var top = '<header class="topbar"><img class="marca-mini" src="marca/icono-192.png" alt="" width="34" height="34">' +
       '<div class="title"><b>' + esc(g ? g.nombre : NOMBRE) + '</b><span>' + esc(g && g.escuela ? g.escuela : S.user.nombre) + (g && g.ciclo ? ' · ' + esc(g.ciclo) : '') + '</span></div>' +
-      (periodos.length ? '<select data-change="periodo" aria-label="Periodo">' + periodos.map(function (p) {
-        var futuro = p.inicio > today();
-        return '<option value="' + p.id + '"' + (p.id === S.periodoId ? ' selected' : '') + (futuro ? ' disabled' : '') + '>' + esc(p.nombre) + (futuro ? ' (aún no)' : '') + '</option>';
-      }).join('') + '</select>' : '') +
+      (periodos.length ? periodoBoton(periodos) : '') +
       (S.grupoId && !esSup() ? '<button class="icon-btn" data-act="cambiar-grupo" title="Mis grupos" aria-label="Mis grupos">⇄</button>' : '') +
       '</header>';
     var nav = '';
@@ -3747,6 +3765,16 @@
       else manual();
     },
     'grupo-editar': function (el) { modalGrupo(S.groups.filter(function (g) { return g.id === el.dataset.id; })[0]); },
+    'periodo-elegir': async function () {
+      var ps = S.data ? S.data.periodos : [], gid = S.grupoId;
+      if (!ps.length) return;
+      var v = await Dlg.elegir({ titulo: 'Elegir periodo', texto: 'Lo que ves en la app se muestra del periodo que elijas. Los que todavía no empiezan no se pueden elegir.',
+        opciones: ps.map(function (p) { var futuro = p.inicio > today(); return { v: p.id, texto: p.nombre, actual: p.id === S.periodoId, desactivado: futuro, nota: futuro ? 'aún no' : p.id === S.periodoId ? 'actual' : '' }; }) });
+      if (!v || v === S.periodoId) return;
+      // tras el diálogo ya no hay acción en curso: se deja el destino para que confirmLeave() lo repita sin abrir otro selector
+      var ir = function () { cambiarPeriodo(v, gid); };
+      accionActual = ir; try { ir(); } finally { accionActual = null; }
+    },
     'fecha-abrir': function (el) { if (window.Dlg) abrirCalendario(el.nextElementSibling); }
   };
 
@@ -3822,11 +3850,7 @@
       api('filtrosEscuelas', { entidad: ent }).then(function (l) { E.municipios[ent] = l; if (E.abierto) pintarEscuelas(); }).catch(function (err) { toast(err.message, true); });
       return;
     }
-    if (k === 'periodo') {
-      if (!confirmLeave()) { e.target.value = S.periodoId; return; }
-      if (S.guia) S.guia.activa = false;   // otro trimestre: el paso de la guía ya no es el de esta pantalla
-      S.periodoId = e.target.value; S.ex.key = null; S.disc.key = null; S.carga.key = null; S.trab.editing = null; render();
-    } else if (k === 'ex-materia') {
+    if (k === 'ex-materia') {
       if (!confirmLeave()) { e.target.value = S.ex.campo; return; }
       S.ex.campo = e.target.value; S.ex.key = null; render();
     } else if (k === 'asis-fecha') {

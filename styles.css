@@ -100,9 +100,13 @@ table, .num, .g, .stat b, .state, input[type=number], .tnum { font-variant-numer
 .topbar .title { flex: 1; min-width: 0; }
 .topbar .title b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 650; font-size: var(--fs-base); }
 .topbar .title span { font-size: var(--fs-xs); opacity: .78; }
-.topbar select { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .16); color: inherit; border-radius: var(--radius-sm); padding: 7px 10px; max-width: 150px; width: auto; }
+.topbar select, .topbar .periodo-btn { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .16); color: inherit; border-radius: var(--radius-sm); padding: 7px 10px; max-width: 150px; width: auto; }
+.topbar .periodo-btn { font: inherit; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; cursor: pointer; white-space: nowrap; }
+.periodo-btn > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.periodo-btn .periodo-flecha { flex: none; font-size: .8em; opacity: .75; }
 .topbar select option { color: #1B2A33; background: #fff; }
-.topbar .icon-btn { background: rgba(255, 255, 255, .12); color: inherit; }
+.topbar .icon-btn { background: rgba(255, 255, 255, .12); color: inherit; flex: none; }
+.topbar .periodo-btn { flex: 0 1 auto; min-width: 0; }
 main { padding: var(--sp-4) var(--sp-4) calc(var(--nav-h) + 90px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom))); max-width: 920px; margin: 0 auto; }
 .bottomnav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; background: var(--card); border-top: 1px solid var(--line); display: flex; padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); }
 .bottomnav button { flex: 1; height: var(--nav-h); border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: .6875rem; font-weight: 500; color: var(--muted); cursor: pointer; position: relative; }
@@ -236,7 +240,7 @@ tr.clickable { cursor: pointer; }
   body:has(.bottomnav) .topbar, body:has(.bottomnav) main, body:has(.bottomnav) .sup-franja { margin-left: var(--side-w); }
   body:has(.bottomnav) .topbar { background: var(--card); color: var(--ink); border-bottom: 1px solid var(--line); }
   body:has(.bottomnav) .topbar .marca-mini { display: none; }
-  body:has(.bottomnav) .topbar select, body:has(.bottomnav) .topbar .icon-btn { background: var(--brand-2); border-color: var(--line); color: var(--ink); }
+  body:has(.bottomnav) .topbar :is(select, .periodo-btn), body:has(.bottomnav) .topbar .icon-btn { background: var(--brand-2); border-color: var(--line); color: var(--ink); }
   main { padding: var(--sp-6) var(--sp-8) 120px; max-width: 1100px; }
   .sticky-actions { left: var(--side-w); bottom: 0; }
   .sticky-actions .inner { max-width: 1036px; }
@@ -380,9 +384,10 @@ tr.clickable { cursor: pointer; }
     -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%); }
   .topbar .marca-mini { background: #fff; padding: 2px; }
   .topbar .title span { color: var(--muted); opacity: 1; }
-  .topbar select, .topbar .icon-btn { background: var(--glass-control); border: 1px solid var(--glass-borde); color: var(--brand-ink); border-radius: 999px; font-weight: 600; }
+  .topbar :is(select, .periodo-btn), .topbar .icon-btn { background: var(--glass-control); border: 1px solid var(--glass-borde); color: var(--brand-ink); border-radius: 999px; font-weight: 600; }
   .topbar .icon-btn { width: 38px; height: 38px; }
-  .topbar select { max-width: 92px; padding: 6px 10px; }
+  .topbar :is(select, .periodo-btn) { max-width: 92px; padding: 6px 10px; }
+  .topbar .periodo-btn { gap: 4px; }
   .topbar .title span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Menú de abajo: cápsula flotante + botón redondo de Más */
@@ -558,6 +563,10 @@ tr.clickable { cursor: pointer; }
 .dlg-botones .btn { min-width: 110px; }
 .dlg-opciones { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .dlg-opciones .btn { width: 100%; }
+.dlg-opciones .btn.con-nota { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.dlg-opciones .btn .dlg-nota { font-size: var(--fs-xs); font-weight: 500; opacity: .8; }
+.dlg-opciones .btn:disabled { opacity: .55; cursor: not-allowed; }
+.dlg-opciones .btn[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--brand-ink, currentColor); }
 .btn.rojo { background: var(--bad); color: var(--on-bad); }
 .btn.rojo:disabled, .btn.primary:disabled { opacity: .45; cursor: default; }
 .btn.sutil { background: transparent; color: var(--link); }
@@ -642,7 +651,7 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
   html:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-fondo); border-color: var(--vidrio-borde);
     box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
     -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
-  html:not(.nativo) .topbar :is(select, .icon-btn) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde); }
+  html:not(.nativo) .topbar :is(select, .periodo-btn, .icon-btn) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde); }
   html:not(.nativo) .bottomnav button.active { background: var(--vidrio-fondo-fuerte); box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .12); }
   html:not(.nativo) :is(.topbar, .bottomnav) :is(button, select):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
 
@@ -711,8 +720,10 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
   }
 }
 @media screen and (max-width: 1023.98px) {
-  html.sin-desenfoque:not(.nativo) .topbar :is(select, .icon-btn) { border-color: var(--vidrio-borde-solido); }
+  html.sin-desenfoque:not(.nativo) .topbar :is(select, .periodo-btn, .icon-btn) { border-color: var(--vidrio-borde-solido); }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    html:not(.nativo) .topbar :is(select, .icon-btn) { border-color: var(--vidrio-borde-solido); }
+    html:not(.nativo) .topbar :is(select, .periodo-btn, .icon-btn) { border-color: var(--vidrio-borde-solido); }
   }
 }
+
+.topbar .periodo-btn:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }

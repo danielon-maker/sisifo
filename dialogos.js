@@ -4,7 +4,7 @@
  *   Dlg.confirmar({ titulo, texto, si, no, peligro })          → Promise<boolean>
  *   Dlg.escribir({ titulo, texto, palabra, si, peligro })       → Promise<boolean>  (hay que escribir la palabra)
  *   Dlg.pedir({ titulo, texto, etiqueta, placeholder, si })     → Promise<string|null>
- *   Dlg.elegir({ titulo, texto, opciones: [{v, texto, peligro}] }) → Promise<v|null>
+ *   Dlg.elegir({ titulo, texto, opciones: [{v, texto, peligro, actual, desactivado, nota}] }) → Promise<v|null>
  *   Dlg.copiar({ titulo, texto })                                → muestra un texto listo para copiar
  *   Dlg.fecha({ valor, min, max, permitido(f)→bool, marca(f)→'ok'|'mal'|'libre'|'', titulo }) → Promise<'AAAA-MM-DD'|null>
  *   Dlg.sinHistorial()                                           → el diálogo abierto no agrega entrada al historial
@@ -111,8 +111,15 @@
   }
 
   function elegir(o) {
+    // op.actual → opción en uso (resaltada, aria-current y con el foco inicial); op.desactivado → no se puede elegir; op.nota → texto chico a la derecha
+    var conMarcas = o.opciones.some(function (op) { return op.actual || op.desactivado; });
+    var foco = -1;
+    o.opciones.forEach(function (op, i) { if (foco < 0 && op.actual && !op.desactivado) foco = i; });
+    if (foco < 0) o.opciones.forEach(function (op, i) { if (foco < 0 && !op.desactivado) foco = i; });
     var html = cabeza(o) + '<div class="dlg-opciones">' + o.opciones.map(function (op, i) {
-      return '<button type="button" class="btn ' + (op.peligro ? 'rojo' : i === 0 ? 'primary' : '') + '" data-r="op" data-i="' + i + '"' + (i === 0 ? ' data-foco' : '') + '>' + esc(op.texto) + '</button>';
+      var clase = op.peligro ? 'rojo' : (conMarcas ? op.actual : i === 0) ? 'primary' : '';
+      return '<button type="button" class="btn ' + clase + (op.nota ? ' con-nota' : '') + '" data-r="op" data-i="' + i + '"' + (i === foco ? ' data-foco' : '') +
+        (op.desactivado ? ' disabled' : '') + (op.actual ? ' aria-current="true"' : '') + '>' + esc(op.texto) + (op.nota ? '<small class="dlg-nota">' + esc(op.nota) + '</small>' : '') + '</button>';
     }).join('') + '<button type="button" class="btn sutil" data-r="no">Cancelar</button></div>';
     return abrir(html, function (dlg) {
       alClic(dlg, function (r, b) { terminar(r === 'op' ? o.opciones[Number(b.dataset.i)].v : null); });
