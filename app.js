@@ -1566,14 +1566,15 @@
     var sig = est.filter(function (x) { return x.g.hechos < x.g.total; })[0];
     var barra = function (x) {
       var pct = Math.round(x.g.hechos / x.g.total * 100);
-      return '<div class="small muted" style="margin-bottom:4px">' + esc(x.p.nombre) + ' · ' + x.g.hechos + ' de ' + x.g.total + ' pasos</div>' +
-        '<div class="guia-barra"><div style="width:' + pct + '%"></div></div>';
+      var rotulo = x.g.hechos === x.g.total ? 'Ver' : x.g.hechos > 1 ? 'Seguir' : 'Empezar';
+      return '<div class="guia-fila"><div class="guia-av"><div class="small muted" style="margin-bottom:4px">' + esc(x.p.nombre) + ' · ' + x.g.hechos + ' de ' + x.g.total + ' pasos</div>' +
+        '<div class="guia-barra"><div style="width:' + pct + '%"></div></div></div>' +
+        '<button class="btn' + (x === sig ? ' primary' : '') + '" data-act="guia-abrir" data-v="' + x.p.id + '" aria-label="' + rotulo + ' ' + esc(x.p.nombre) + '">' + rotulo + '</button></div>';
     };
     return '<div class="card guia-tarjeta"><h3 style="margin-top:0">📒 ¿Vienes de la libreta?</h3>' +
       '<p class="small" style="margin:0 0 10px">Te llevo paso a paso para pasar lo que ya tienes de ' + est.map(function (x) { return '<b>' + esc(x.p.nombre) + '</b>'; }).join(' y ') + '. Puedes dejarlo a medias: aquí se guarda tu avance.</p>' +
       est.map(barra).join('') +
-      '<div class="row" style="margin-top:12px"><button class="btn primary grow" data-act="guia-abrir" data-v="' + sig.p.id + '">' + (est.some(function (x) { return x.g.hechos > 1; }) ? 'Seguir con ' : 'Empezar con ') + esc(sig.p.nombre) + '</button>' +
-      '<button class="btn sutil" data-act="guia-ocultar">Ahora no</button></div></div>';
+      '<div class="row" style="margin-top:12px"><button class="btn sutil" data-act="guia-ocultar">Ahora no</button></div></div>';
   }
 
   function viewGuia() {
@@ -1820,6 +1821,7 @@
       '<button class="icon-btn" data-act="asis-dia" data-d="-1">‹</button>' +
       campoFecha(f, 'data-change="asis-fecha" min="' + (S.data.periodos[0] ? S.data.periodos[0].inicio : '') + '" max="' + today() + '"') +
       '<button class="icon-btn" data-act="asis-dia" data-d="1">›</button></div>' +
+      (p ? '<div style="margin-top:8px"><button class="btn sutil" data-act="asis-porcentajes">Ver porcentajes</button></div>' : '') +
       '<div class="muted small" style="margin-top:6px">' + esc(fmtDate(f)) + ' · ' + (p ? esc(p.nombre) : 'Fuera de los periodos configurados') +
       (f > today() || dow === 0 || dow === 6 || !p || sinClase ? '' : A.saved ? (misItems().some(function (x) { return x.clave === 'dia|' + S.grupoId + '|' + f; }) ? ' · <b style="color:var(--warn)">Guardada en el celular, por subir</b>' : ' · <b style="color:var(--ok)">Guardada</b>') : ' · <b style="color:var(--warn)">Sin capturar</b>') + '</div></div>';
 
@@ -1913,7 +1915,7 @@
     var html = '<div class="card stack"><label class="field"><span>Materia</span><select data-input="trab-campo">' + opciones + '</select></label><label class="field"><span>Nombre de la actividad</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
       '<div class="field"><span>Fecha</span><div class="row nowrap">' + campoFecha(E.fecha, 'data-input="trab-fecha"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '')) + '</div></div></div>' +
       '<p class="muted small hint-editar">Todos inician como “Entregó”. Toca para cambiar: Entregó → No → Medio.</p>' +
-      '<div class="row" style="margin-bottom:10px"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span><button class="btn" data-act="trab-todos">Todos entregaron</button></div>' +
+      '<div class="row" style="margin-bottom:10px"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span><button class="btn" data-act="trab-todos">Todos entregaron</button><button class="btn" data-act="trab-nadie">Nadie entregó</button></div>' +
       '<div class="list">' + alumnosVisibles().map(function (a) {
         var v = E.valores[a.id];
         return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><button class="state ' + ENTREGA[v].cls + '" data-act="trab-toggle" data-id="' + a.id + '">' + ENTREGA[v].label + '</button></div>';
@@ -3553,6 +3555,16 @@
       catch (e) { toast(e.message, true); }
     },
     'ini-riesgo': function () { S.view = 'calificaciones'; S.cal.tab = 'RIESGO'; render(); window.scrollTo(0, 0); },
+    'asis-porcentajes': function () {
+      if (!S.asis) return;
+      var p = periodoDeFecha(S.asis.fecha); if (!p) return;
+      var tot = Calc.asistenciasPeriodo(S.data, p.id);
+      var filas = alumnosVisibles().map(function (a) {
+        var t = tot[a.id], ok = t && t.posibles > 0;
+        return { num: a.num, nombre: nombreVis(a), valor: ok ? Math.round(t.asistio / t.posibles * 100) + ' %' : 'Sin datos', nota: ok ? t.asistio + ' de ' + t.posibles : '' };
+      });
+      Dlg.lista({ titulo: 'Asistencia de ' + p.nombre, texto: 'Días asistidos de los posibles en el trimestre de ' + fmtDate(S.asis.fecha) + '. Lo que no has guardado en esta pantalla no se cuenta.', filas: filas });
+    },
     'asis-hoy': function () {
       var f = today();
       while ([0, 6].indexOf(new Date(f + 'T12:00:00').getDay()) >= 0) f = addDays(f, -1);
@@ -3585,6 +3597,7 @@
     'trab-abrir': function (el) { abrirActividad(S.data.actividades.filter(function (a) { return a.id === el.dataset.id; })[0]); render(); window.scrollTo(0, 0); },
     'trab-volver': function () { if (!confirmLeave()) return; S.trab.editing = null; Hist.volver = true; render(); },
     'trab-toggle': function (el) { var E = S.trab.editing; E.valores[el.dataset.id] = CICLO_ENT[E.valores[el.dataset.id]]; S.dirty = true; render(); },
+    'trab-nadie': function () { var E = S.trab.editing; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 0; }); S.dirty = true; render(); },
     'trab-todos': function () { var E = S.trab.editing; Object.keys(E.valores).forEach(function (k) { E.valores[k] = 1; }); S.dirty = true; render(); },
     'trab-guardar': function (el) {
       var E = S.trab.editing;

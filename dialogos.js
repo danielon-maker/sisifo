@@ -126,6 +126,16 @@
     }).then(function (v) { return v == null ? null : v; });
   }
 
+  /** Lista de solo lectura: filas {num, nombre, valor, nota}. Solo se puede cerrar. */
+  function lista(o) {
+    var filas = (o.filas || []).map(function (f) {
+      return '<li class="dlg-fila"><span class="dlg-num">' + esc(f.num) + '</span><span class="dlg-nom">' + esc(f.nombre) + '</span>' +
+        '<span class="dlg-val">' + esc(f.valor) + (f.nota ? '<small>' + esc(f.nota) + '</small>' : '') + '</span></li>';
+    }).join('');
+    var html = cabeza(o) + '<ul class="dlg-lista">' + filas + '</ul>' + botones(null, o.cerrar || 'Cerrar', false);
+    return abrir(html, function (dlg) { alClic(dlg, function () { terminar(true); }); });
+  }
+
   function copiar(o) {
     var html = cabeza(o) + '<textarea class="dlg-copiar" readonly rows="6">' + esc(o.contenido) + '</textarea>' + botones(null, 'Listo', false);
     return abrir(html, function (dlg) {
@@ -203,7 +213,7 @@
   // fecha() devuelve '' si se tocó Borrar, null si se canceló
 
   global.Dlg = {
-    confirmar: confirmar, escribir: escribir, pedir: pedir, elegir: elegir, copiar: copiar, fecha: fecha,
+    confirmar: confirmar, escribir: escribir, pedir: pedir, elegir: elegir, lista: lista, copiar: copiar, fecha: fecha,
     abierto: function () { return !!resolver; }, sinHistorial: function () { return !!(capa && capa.dataset.sinHistorial); }, cerrar: function () { terminar(null); }
   };
 })(typeof window !== 'undefined' ? window : this);
