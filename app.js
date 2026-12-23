@@ -145,7 +145,7 @@
     var t = temaGuardado();
     if (t === 'auto') delete document.documentElement.dataset.tema; else document.documentElement.dataset.tema = t;
     var meta = document.querySelector('meta[name=theme-color]');
-    if (meta) meta.setAttribute('content', temaEfectivo() === 'oscuro' ? '#0A1A23' : NATIVO ? '#F7F4ED' : '#EDE6D8');
+    if (meta) meta.setAttribute('content', temaEfectivo() === 'oscuro' ? '#0A1A23' : NATIVO && !IOS ? '#F7F4ED' : '#EDE6D8');
     if (window.Graficas) Graficas.usarTema(temaEfectivo());
     // Íconos de las barras del sistema según el tema (fondo claro → íconos oscuros)
     ajustarBarras();
