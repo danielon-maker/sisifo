@@ -115,6 +115,8 @@
     if (np && np.addListener) np.addListener('transactionUpdated', function (t) { if (S.user && t && t.transactionId) verificarApple([t.transactionId]).catch(function () {}); });
   }, 0);
   if (NATIVO) document.documentElement.classList.add('nativo');
+  // Android no lleva efecto vidrio; la web y el iPhone sí (styles.css excluye solo .android)
+  if (NATIVO && !IOS) document.documentElement.classList.add('android');
   function blobABase64(blob) {
     return new Promise(function (ok, mal) {
       var r = new FileReader();
@@ -163,7 +165,7 @@
     } catch (e) { /* versión sin SystemBars */ }
   }
   aplicarTema();
-  // Efecto vidrio (solo web): 'si' (Encendido) pide el desenfoque y 'no' (Apagado) pone .sin-desenfoque,
+  // Efecto vidrio (web e iPhone; Android no): 'si' (Encendido) pide el desenfoque y 'no' (Apagado) pone .sin-desenfoque,
   // sin importar nada más. 'auto' (Automático) lo quita si no hay soporte, si el equipo pide menos
   // transparencia o menos movimiento, o si va lento al desplazar. Aun con Encendido, si no hay soporte,
   // styles.css usa las superficies casi opacas.
@@ -181,7 +183,7 @@
     if (v !== 'auto') return v === 'no';
     return equipoLento || !soportaDesenfoque() || MENOS_EFECTOS.some(function (m) { return m.matches; });
   }
-  function aplicarVidrio() { if (!NATIVO) document.documentElement.classList.toggle('sin-desenfoque', vidrioApagado()); }
+  function aplicarVidrio() { if (!NATIVO || IOS) document.documentElement.classList.toggle('sin-desenfoque', vidrioApagado()); }
   aplicarVidrio();
   MENOS_EFECTOS.forEach(function (m) {
     if (m.addEventListener) m.addEventListener('change', aplicarVidrio); else if (m.addListener) m.addListener(aplicarVidrio);
@@ -215,7 +217,7 @@
       requestAnimationFrame(fotograma);
     }, { passive: true, capture: true });
   }
-  if (!NATIVO) vigilarRendimiento();
+  if (!NATIVO || IOS) vigilarRendimiento();
   if (window.matchMedia) {
     var mq = window.matchMedia('(prefers-color-scheme: dark)');
     var alCambiar = function () { if (temaGuardado() === 'auto') { aplicarTema(); if (S.token && S.user) render(); } };
@@ -3146,8 +3148,8 @@
     return '<h2>Apariencia</h2><div class="card stack apariencia">' +
       htmlSegmentos('tema', 'Apariencia', temaGuardado(), [['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']]) +
       '<p class="small muted" style="margin:0">Automático sigue el modo claro u oscuro de tu celular o computadora.</p>' +
-      // En las apps de tiendas no hay vidrio que ajustar
-      (NATIVO ? '' : '<b class="small">Efecto vidrio</b>' +
+      // En Android no hay vidrio que ajustar
+      (NATIVO && !IOS ? '' : '<b class="small">Efecto vidrio</b>' +
         htmlSegmentos('vidrio', 'Efecto vidrio', vidrioGuardado(), [['auto', 'Automático'], ['si', 'Encendido'], ['no', 'Apagado']]) +
         '<p class="small muted" style="margin:0">Apagado quita el desenfoque del fondo y deja los recuadros casi sólidos. En Automático, Sísifo puede quitar el desenfoque para funcionar con más fluidez o respetar tus ajustes de accesibilidad.</p>') + '</div>';
   }

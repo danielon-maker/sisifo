@@ -431,10 +431,10 @@ tr.clickable { cursor: pointer; }
 }
 
 /* ===================== Liquid Glass: variables y fondo (solo web) =====================
-   La app de tiendas lleva la clase .nativo y conserva su estilo. La clase .sin-desenfoque en <html>
+   La app de Android lleva la clase .android y conserva su estilo. La clase .sin-desenfoque en <html>
    deja las superficies casi opacas y sin filtro. Todo va en @media screen para no tocar la impresión. */
 @media screen {
-  :root:not(.nativo) {
+  :root:not(.android) {
     --bg: #EDE6D8; --muted: #3E4C55;
     --vidrio-fondo: rgba(255, 255, 255, .42); --vidrio-fondo-fuerte: rgba(255, 255, 255, .75);
     --vidrio-borde: rgba(255, 255, 255, .7); --vidrio-brillo: rgba(255, 255, 255, .9);
@@ -446,7 +446,7 @@ tr.clickable { cursor: pointer; }
     --fondo-ambar: rgba(233, 154, 67, .45); --fondo-petroleo: rgba(36, 98, 127, .22);
     --fondo-arte: .45;
   }
-  :root[data-tema="oscuro"]:not(.nativo) {
+  :root[data-tema="oscuro"]:not(.android) {
     --bg: #0A1A23; --muted: #B4C4CC;
     --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
     --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
@@ -458,7 +458,7 @@ tr.clickable { cursor: pointer; }
     --fondo-arte: .3;
   }
   @media (prefers-color-scheme: dark) {
-    :root:not([data-tema="claro"]):not(.nativo) {
+    :root:not([data-tema="claro"]):not(.android) {
       --bg: #0A1A23; --muted: #B4C4CC;
       --vidrio-fondo: rgba(17, 37, 50, .55); --vidrio-fondo-fuerte: rgba(255, 255, 255, .16);
       --vidrio-borde: rgba(255, 255, 255, .14); --vidrio-brillo: rgba(255, 255, 255, .18);
@@ -472,80 +472,80 @@ tr.clickable { cursor: pointer; }
   }
 
   /* Fondo: brillos ámbar y petróleo, con la montaña de la marca encima */
-  html:not(.nativo) body { background: transparent; }
-  html:not(.nativo) body::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  html:not(.android) body { background: transparent; }
+  html:not(.android) body::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
     background:
       radial-gradient(circle at 88% 6%, var(--fondo-ambar) 0, transparent 44%),
       radial-gradient(circle at 4% 48%, var(--fondo-petroleo) 0, transparent 46%),
       radial-gradient(circle at 92% 92%, var(--fondo-ambar) 0, transparent 40%),
       var(--bg); }
-  html:not(.nativo) body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--fondo-arte);
+  html:not(.android) body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--fondo-arte);
     background: url("marca/isotipo-grande.webp") 50% 100% / 560px auto no-repeat; }
-  html:not(.nativo) .login, html:not(.nativo) .splash { background: transparent; }
-  html:not(.nativo) .login::after { display: none; }
+  html:not(.android) .login, html:not(.android) .splash { background: transparent; }
+  html:not(.android) .login::after { display: none; }
 
   /* Superficie de vidrio base. El desenfoque va escrito aquí: Safari no acepta variables en -webkit-backdrop-filter */
-  html:not(.nativo) .vidrio { background: var(--vidrio-fondo); border: 1px solid var(--vidrio-borde); border-radius: var(--vidrio-radio);
+  html:not(.android) .vidrio { background: var(--vidrio-fondo); border: 1px solid var(--vidrio-borde); border-radius: var(--vidrio-radio);
     box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
     -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
 
   /* Sin desenfoque (elegido o porque el navegador no lo soporta) */
-  html.sin-desenfoque:not(.nativo) .vidrio { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.sin-desenfoque:not(.android) .vidrio { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    html:not(.nativo) .vidrio { background: var(--vidrio-solido); }
+    html:not(.android) .vidrio { background: var(--vidrio-solido); }
   }
 }
 @media (min-width: 1024px) {
-  html:not(.nativo) body::after { background-position: right -40px bottom -10px; background-size: 640px auto; }
+  html:not(.android) body::after { background-position: right -40px bottom -10px; background-size: 640px auto; }
 }
 
 /* ===================== Liquid Glass: tarjetas y botones (solo web) =====================
    El desenfoque va solo en la superficie compartida (tarjeta, lista, contadores), nunca por fila ni en los
    botones. No toca las ventanas (.modal) ni las barras. */
 @media screen {
-  html:not(.nativo) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-fondo); border: 1px solid var(--vidrio-borde); border-radius: var(--vidrio-radio);
+  html:not(.android) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-fondo); border: 1px solid var(--vidrio-borde); border-radius: var(--vidrio-radio);
     box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
     -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
-  html:not(.nativo) main .stats { padding: var(--sp-1); }
-  html:not(.nativo) main .stats .stat { background: transparent; border-color: transparent; }
-  html:not(.nativo) main .item { border-bottom-color: var(--vidrio-linea); }
-  html:not(.nativo) main .item:last-child { border-bottom-color: transparent; }
-  html:not(.nativo) main :is(.item.clickable, .menu-list .item):hover { background: var(--vidrio-fondo-fuerte); }
-  html:not(.nativo) .login .card { border-radius: 32px; }
+  html:not(.android) main .stats { padding: var(--sp-1); }
+  html:not(.android) main .stats .stat { background: transparent; border-color: transparent; }
+  html:not(.android) main .item { border-bottom-color: var(--vidrio-linea); }
+  html:not(.android) main .item:last-child { border-bottom-color: transparent; }
+  html:not(.android) main :is(.item.clickable, .menu-list .item):hover { background: var(--vidrio-fondo-fuerte); }
+  html:not(.android) .login .card { border-radius: 32px; }
 
   /* Botones: secundarios de vidrio, principales en ámbar */
-  html:not(.nativo) :is(main, .login) .btn { border-radius: 999px; }
+  html:not(.android) :is(main, .login) .btn { border-radius: 999px; }
   /* Apple y Google conservan el fondo sólido de su marca */
-  html:not(.nativo) :is(main, .login) .btn:where(:not(.btn-apple, .btn-google)) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde);
+  html:not(.android) :is(main, .login) .btn:where(:not(.btn-apple, .btn-google)) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde);
     box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .1); }
-  html:not(.nativo) .login .btn:where(:not(.btn-apple, .btn-google)) { color: var(--ink); }
-  html:not(.nativo) :is(main, .login) .btn:where(:not(.btn-apple, .btn-google)):hover { background: var(--vidrio-solido); }
-  html:not(.nativo) :is(main, .login) :is(.btn.primary, .btn.accent, .btn.btn-crear) { background: var(--accent); color: var(--on-accent); border-color: transparent;
+  html:not(.android) .login .btn:where(:not(.btn-apple, .btn-google)) { color: var(--ink); }
+  html:not(.android) :is(main, .login) .btn:where(:not(.btn-apple, .btn-google)):hover { background: var(--vidrio-solido); }
+  html:not(.android) :is(main, .login) :is(.btn.primary, .btn.accent, .btn.btn-crear) { background: var(--accent); color: var(--on-accent); border-color: transparent;
     font-weight: 700; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 6px 16px rgba(233, 154, 67, .35); }
-  html:not(.nativo) :is(main, .login) :is(.btn.primary, .btn.accent, .btn.btn-crear):hover { background: var(--accent-hover); }
-  html:not(.nativo) main .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
-  html:not(.nativo) main .btn.ghost:hover { background: var(--vidrio-fondo-fuerte); }
-  html:not(.nativo) main :is(.btn.danger, .btn.danger:hover) { background: var(--bad-bg); }
-  html:not(.nativo) main .icon-btn { border-radius: 50%; background: var(--vidrio-fondo-fuerte); border: 1px solid var(--vidrio-borde); }
-  html:not(.nativo) :is(main, .login) :is(.btn, .icon-btn):disabled { box-shadow: none; }
+  html:not(.android) :is(main, .login) :is(.btn.primary, .btn.accent, .btn.btn-crear):hover { background: var(--accent-hover); }
+  html:not(.android) main .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+  html:not(.android) main .btn.ghost:hover { background: var(--vidrio-fondo-fuerte); }
+  html:not(.android) main :is(.btn.danger, .btn.danger:hover) { background: var(--bad-bg); }
+  html:not(.android) main .icon-btn { border-radius: 50%; background: var(--vidrio-fondo-fuerte); border: 1px solid var(--vidrio-borde); }
+  html:not(.android) :is(main, .login) :is(.btn, .icon-btn):disabled { box-shadow: none; }
 
   /* Asistencia y entregas: el color y la letra no cambian, solo la forma y un borde */
-  html:not(.nativo) main .state { border-radius: 999px; border-color: color-mix(in srgb, currentColor 35%, transparent); }
+  html:not(.android) main .state { border-radius: 999px; border-color: color-mix(in srgb, currentColor 35%, transparent); }
 
   /* Foco del teclado: contorno aparte para que no lo tape la sombra del botón */
-  html:not(.nativo) :is(main, .login) :is(button, a):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
+  html:not(.android) :is(main, .login) :is(button, a):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
 
   /* Entrar: solo los brillos, sin la montaña */
-  html:not(.nativo) body:has(.login)::after { display: none; }
+  html:not(.android) body:has(.login)::after { display: none; }
 
   /* Sin desenfoque */
-  html.sin-desenfoque:not(.nativo) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.sin-desenfoque:not(.android) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    html:not(.nativo) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-solido); }
+    html:not(.android) :is(main, .login) :is(.card, .list, .stats) { background: var(--vidrio-solido); }
   }
 
   /* Dentro de una tarjeta no se repite la superficie ni el filtro */
-  html:not(.nativo) :is(main, .login) .card :is(.list, .stats) { background: transparent; border-color: var(--vidrio-linea); border-radius: 14px; box-shadow: none;
+  html:not(.android) :is(main, .login) .card :is(.list, .stats) { background: transparent; border-color: var(--vidrio-linea); border-radius: 14px; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
@@ -665,23 +665,23 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
    La cápsula de arriba y el menú de abajo (teléfono y tableta). En escritorio se queda la barra lateral. */
 @media screen and (max-width: 1023.98px) {
   /* Solo se tapa la zona de la hora y la batería: debajo se ve el fondo a través del vidrio */
-  html:not(.nativo) .topbar { background: linear-gradient(var(--bg) var(--safe-area-inset-top, env(safe-area-inset-top)), transparent calc(var(--safe-area-inset-top, env(safe-area-inset-top)) + 6px)); }
-  html:not(.nativo) .topbar::before,
-  html:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-fondo); border-color: var(--vidrio-borde);
+  html:not(.android) .topbar { background: linear-gradient(var(--bg) var(--safe-area-inset-top, env(safe-area-inset-top)), transparent calc(var(--safe-area-inset-top, env(safe-area-inset-top)) + 6px)); }
+  html:not(.android) .topbar::before,
+  html:not(.android) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-fondo); border-color: var(--vidrio-borde);
     box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
     -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
-  html:not(.nativo) .topbar :is(select, .periodo-btn, .icon-btn) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde); }
-  html:not(.nativo) .bottomnav button.active { background: var(--vidrio-fondo-fuerte); box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .12); }
-  html:not(.nativo) :is(.topbar, .bottomnav) :is(button, select):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
+  html:not(.android) .topbar :is(select, .periodo-btn, .icon-btn) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde); }
+  html:not(.android) .bottomnav button.active { background: var(--vidrio-fondo-fuerte); box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .12); }
+  html:not(.android) :is(.topbar, .bottomnav) :is(button, select):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
 
   /* Sin desenfoque */
-  html.sin-desenfoque:not(.nativo) .topbar::before,
-  html.sin-desenfoque:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  html.sin-desenfoque:not(.nativo) .bottomnav button.nav-mas.active { background: var(--brand-2); border-color: var(--brand-ink); }
+  html.sin-desenfoque:not(.android) .topbar::before,
+  html.sin-desenfoque:not(.android) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.sin-desenfoque:not(.android) .bottomnav button.nav-mas.active { background: var(--brand-2); border-color: var(--brand-ink); }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    html:not(.nativo) .topbar::before,
-    html:not(.nativo) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); }
-    html:not(.nativo) .bottomnav button.nav-mas.active { background: var(--brand-2); border-color: var(--brand-ink); }
+    html:not(.android) .topbar::before,
+    html:not(.android) .bottomnav :is(.nav-tabs, .nav-mas) { background: var(--vidrio-solido); }
+    html:not(.android) .bottomnav button.nav-mas.active { background: var(--brand-2); border-color: var(--brand-ink); }
   }
 }
 
@@ -689,59 +689,59 @@ input[type="date"][readonly] { cursor: pointer; background-color: var(--card); }
    Más opaco que las tarjetas: detrás hay otra pantalla oscurecida y el texto no debe depender de ella.
    El desenfoque va solo en la ventana, no en lo que lleva dentro. */
 @media screen {
-  html:not(.nativo) :is(.modal-card, .dlg) { background: var(--vidrio-ventana); border: 1px solid var(--vidrio-borde);
+  html:not(.android) :is(.modal-card, .dlg) { background: var(--vidrio-ventana); border: 1px solid var(--vidrio-borde);
     box-shadow: inset 0 1px 0 var(--vidrio-brillo), var(--vidrio-sombra);
     -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); }
 
   /* Botones: los mismos que en las tarjetas. Rojo y sutil conservan su color */
-  html:not(.nativo) :is(.modal-card, .dlg) .btn { border-radius: 999px; }
-  html:not(.nativo) :is(.modal-card, .dlg) .btn:where(:not(.rojo, .sutil)) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde);
+  html:not(.android) :is(.modal-card, .dlg) .btn { border-radius: 999px; }
+  html:not(.android) :is(.modal-card, .dlg) .btn:where(:not(.rojo, .sutil)) { background: var(--vidrio-fondo-fuerte); border-color: var(--vidrio-borde);
     box-shadow: inset 0 1px 0 var(--vidrio-brillo), 0 2px 8px rgba(11, 37, 50, .1); }
-  html:not(.nativo) :is(.modal-card, .dlg) .btn:where(:not(.rojo, .sutil)):hover { background: var(--vidrio-solido); }
-  html:not(.nativo) :is(.modal-card, .dlg) :is(.btn.primary, .btn.accent) { background: var(--accent); color: var(--on-accent); border-color: transparent;
+  html:not(.android) :is(.modal-card, .dlg) .btn:where(:not(.rojo, .sutil)):hover { background: var(--vidrio-solido); }
+  html:not(.android) :is(.modal-card, .dlg) :is(.btn.primary, .btn.accent) { background: var(--accent); color: var(--on-accent); border-color: transparent;
     font-weight: 700; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 6px 16px rgba(233, 154, 67, .35); }
-  html:not(.nativo) :is(.modal-card, .dlg) :is(.btn.primary, .btn.accent):hover { background: var(--accent-hover); }
-  html:not(.nativo) .modal-card .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
-  html:not(.nativo) .modal-card .btn.ghost:hover { background: var(--vidrio-fondo-fuerte); }
-  html:not(.nativo) .modal-card :is(.btn.danger, .btn.danger:hover) { background: var(--bad-bg); }
-  html:not(.nativo) :is(.modal-card, .dlg) .icon-btn { border-radius: 50%; background: var(--vidrio-fondo-fuerte); border: 1px solid var(--vidrio-borde); }
-  html:not(.nativo) :is(.modal-card, .dlg) :is(.btn, .icon-btn):disabled { box-shadow: none; }
+  html:not(.android) :is(.modal-card, .dlg) :is(.btn.primary, .btn.accent):hover { background: var(--accent-hover); }
+  html:not(.android) .modal-card .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+  html:not(.android) .modal-card .btn.ghost:hover { background: var(--vidrio-fondo-fuerte); }
+  html:not(.android) .modal-card :is(.btn.danger, .btn.danger:hover) { background: var(--bad-bg); }
+  html:not(.android) :is(.modal-card, .dlg) .icon-btn { border-radius: 50%; background: var(--vidrio-fondo-fuerte); border: 1px solid var(--vidrio-borde); }
+  html:not(.android) :is(.modal-card, .dlg) :is(.btn, .icon-btn):disabled { box-shadow: none; }
 
   /* Calendario: los días que no se pueden elegir se siguen leyendo */
-  html:not(.nativo) .cal-dias .dia:disabled { color: color-mix(in srgb, var(--muted) 65%, transparent); }
+  html:not(.android) .cal-dias .dia:disabled { color: color-mix(in srgb, var(--muted) 65%, transparent); }
 
   /* Foco del teclado: contorno aparte, también en campos y días del calendario */
-  html:not(.nativo) :is(.modal-card, .dlg) :is(button, a, input, select, textarea):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
+  html:not(.android) :is(.modal-card, .dlg) :is(button, a, input, select, textarea):focus-visible { outline: 3px solid var(--brand-ink); outline-offset: 2px; }
 
   /* Sin desenfoque */
-  html.sin-desenfoque:not(.nativo) :is(.modal-card, .dlg) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.sin-desenfoque:not(.android) :is(.modal-card, .dlg) { background: var(--vidrio-solido); -webkit-backdrop-filter: none; backdrop-filter: none; }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    html:not(.nativo) :is(.modal-card, .dlg) { background: var(--vidrio-solido); }
+    html:not(.android) :is(.modal-card, .dlg) { background: var(--vidrio-solido); }
   }
 }
 
 /* ===================== Liquid Glass: bordes sin desenfoque (solo web) =====================
    Sobre el fondo casi sólido el borde blanco no se ve en claro: los botones secundarios usan la línea. */
 @media screen {
-  html.sin-desenfoque:not(.nativo) main .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear, .ghost)),
-  html.sin-desenfoque:not(.nativo) .login .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear)),
-  html.sin-desenfoque:not(.nativo) main .icon-btn,
-  html.sin-desenfoque:not(.nativo) .modal-card .btn:where(:not(.rojo, .sutil, .primary, .accent, .ghost)),
-  html.sin-desenfoque:not(.nativo) .dlg .btn:where(:not(.rojo, .sutil, .primary, .accent)),
-  html.sin-desenfoque:not(.nativo) :is(.modal-card, .dlg) .icon-btn { border-color: var(--vidrio-borde-solido); }
+  html.sin-desenfoque:not(.android) main .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear, .ghost)),
+  html.sin-desenfoque:not(.android) .login .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear)),
+  html.sin-desenfoque:not(.android) main .icon-btn,
+  html.sin-desenfoque:not(.android) .modal-card .btn:where(:not(.rojo, .sutil, .primary, .accent, .ghost)),
+  html.sin-desenfoque:not(.android) .dlg .btn:where(:not(.rojo, .sutil, .primary, .accent)),
+  html.sin-desenfoque:not(.android) :is(.modal-card, .dlg) .icon-btn { border-color: var(--vidrio-borde-solido); }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    :root:not(.nativo) main .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear, .ghost)),
-    :root:not(.nativo) .login .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear)),
-    :root:not(.nativo) main .icon-btn,
-    :root:not(.nativo) .modal-card .btn:where(:not(.rojo, .sutil, .primary, .accent, .ghost)),
-    :root:not(.nativo) .dlg .btn:where(:not(.rojo, .sutil, .primary, .accent)),
-    :root:not(.nativo) :is(.modal-card, .dlg) .icon-btn { border-color: var(--vidrio-borde-solido); }
+    :root:not(.android) main .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear, .ghost)),
+    :root:not(.android) .login .btn:where(:not(.btn-apple, .btn-google, .primary, .accent, .btn-crear)),
+    :root:not(.android) main .icon-btn,
+    :root:not(.android) .modal-card .btn:where(:not(.rojo, .sutil, .primary, .accent, .ghost)),
+    :root:not(.android) .dlg .btn:where(:not(.rojo, .sutil, .primary, .accent)),
+    :root:not(.android) :is(.modal-card, .dlg) .icon-btn { border-color: var(--vidrio-borde-solido); }
   }
 }
 @media screen and (max-width: 1023.98px) {
-  html.sin-desenfoque:not(.nativo) .topbar :is(select, .periodo-btn, .icon-btn) { border-color: var(--vidrio-borde-solido); }
+  html.sin-desenfoque:not(.android) .topbar :is(select, .periodo-btn, .icon-btn) { border-color: var(--vidrio-borde-solido); }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    html:not(.nativo) .topbar :is(select, .periodo-btn, .icon-btn) { border-color: var(--vidrio-borde-solido); }
+    html:not(.android) .topbar :is(select, .periodo-btn, .icon-btn) { border-color: var(--vidrio-borde-solido); }
   }
 }
 
