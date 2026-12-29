@@ -2781,7 +2781,7 @@
       ['suplentes', '🧑‍🏫', 'Suplentes', 'Acceso temporal para tus días económicos'],
       ['cuenta', '👤', 'Mi cuenta', 'Nombre, celular, contraseña o borrar la cuenta'],
       ['suscripcion', '✨', 'Mi suscripción', S.user.rol === 'admin' ? '' : textoAcceso(acceso())],
-      ['recomienda', '💌', 'Recomienda Sísifo', 'Comparte tu código con otras maestras y gana meses gratis'],
+      ['recomienda', '💌', 'Recomienda Sísifo', 'Comparte tu código con otras maestras y gana un mes gratis'],
       WHATSAPP ? ['ayuda', '💬', 'Ayuda', 'Escríbenos por WhatsApp'] : null,
       ['aviso', '🔒', 'Aviso de privacidad', '']
     ];
