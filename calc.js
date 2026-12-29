@@ -32,8 +32,8 @@
       var k = r[0] + '|' + r[1] + '|' + r[2];
       ix.boleta[k] = { nota: r[3] == null || r[3] === '' ? null : Number(r[3]), obs: r[4] || '' };
     });
-    // Partes de especialista: por trimestre y campo, y la nota de cada alumno en cada parte.
-    (d.componentes || []).forEach(function (r) { (ix.comp[r.periodoId + '|' + r.campo] = ix.comp[r.periodoId + '|' + r.campo] || []).push({ clave: r.clave, nombre: r.nombre, peso: Number(r.peso) || 0 }); });
+    // Partes de especialista: valen para todo el ciclo (por campo); la nota de cada alumno en cada parte es por trimestre.
+    (d.componentes || []).forEach(function (r) { (ix.comp[r.campo] = ix.comp[r.campo] || []).push({ clave: r.clave, nombre: r.nombre, peso: Number(r.peso) || 0 }); });
     (d.componenteNotas || []).forEach(function (r) { var k = r[0] + '|' + r[1] + '|' + r[2]; if (r[4] != null && r[4] !== '') (ix.compNotas[k] = ix.compNotas[k] || {})[r[3]] = Number(r[4]); });
     d.diasSinClase.forEach(function (x) { ix.sinClase[x.fecha] = x.motivo || 'Sin clase'; });
     d.asistencia.forEach(function (r) { (ix.asis[r[0]] = ix.asis[r[0]] || {})[r[1]] = r[2]; });
@@ -171,7 +171,7 @@
         var cal = hayFinal ? Number(vf) : sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.tareas ? rTar * wT : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
         // Notas de especialistas: (100 − suma de porcentajes) % de lo calculado + cada parte por su porcentaje.
         // Si a un alumno le falta la nota de una parte, esa parte no cuenta y el resto se reescala.
-        var esp = hayFinal ? null : especialistas(ix.comp[p.id + '|' + c.id], ix.compNotas, p.id, c.id, al.id, cal);
+        var esp = hayFinal ? null : especialistas(ix.comp[c.id], ix.compNotas, p.id, c.id, al.id, cal);
         if (esp) cal = esp.cal;
         var bol = ix.boleta[p.id + '|' + al.id + '|' + c.id] || null;
         var nota = bol && bol.nota != null && !isNaN(bol.nota) ? bol.nota : null;
