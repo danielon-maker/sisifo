@@ -33,7 +33,7 @@
     token: null, user: null, groups: [], grupoId: null, data: null, auth: HASH.type === 'recovery' ? 'nueva' : 'entrar', authCorreo: '', esc: null,
     view: 'inicio', mas: null, periodoId: null, loading: false, dirty: false,
     asis: null, trab: { campo: 'TODAS', editing: null }, ex: { tipo: 'trimestral', campo: 'TODAS', key: null },
-    baja: null, disc: { key: null }, carga: { concepto: 'ASIS', key: null }, cal: { tab: 'TODOS' }, guia: null, admin: { users: null, sec: null }, pts: { key: null }
+    baja: null, disc: { key: null }, carga: { concepto: 'ASIS', key: null }, cal: { tab: 'TODOS' }, guia: null, admin: { users: null, sec: null }, pts: { key: null }, reco: null
   };
 
   var $app = document.getElementById('app');
@@ -385,7 +385,7 @@
 
   // La sesión (tokens) la guarda supabase-js; aquí solo el usuario y el último grupo, para arrancar rápido.
   function saveSession() { try { localStorage.setItem(LS_KEY, JSON.stringify({ user: S.user, grupoId: S.grupoId })); } catch (e) { /* sin almacenamiento */ } }
-  function clearSession() { S.preGrupos = null; S.preGrupo = null; S.groupsLoaded = false; S.token = null; S.user = null; S.data = null; S.grupoId = null; S.dirty = false; S.admin = { users: null, sec: null }; try { localStorage.removeItem(LS_KEY); } catch (e) { /* nada */ } }
+  function clearSession() { S.preGrupos = null; S.preGrupo = null; S.groupsLoaded = false; S.token = null; S.user = null; S.data = null; S.grupoId = null; S.dirty = false; S.admin = { users: null, sec: null }; S.reco = null; try { localStorage.removeItem(LS_KEY); } catch (e) { /* nada */ } }
   /** Cierra la sesión en este dispositivo (sin esperar al servidor). */
   function cerrarSesion() { clearSession(); if (sb) sb.auth.signOut({ scope: 'local' }).catch(function () {}); }
 
@@ -1032,7 +1032,7 @@
     return api('me').then(function (u) {
       S.user = u; S.view = primeraVista();
       return cargarCola().then(loadGroups);
-    }).then(function () { saveSession(); render(); if (S.grupoId) loadGroupData(); enviarCola(); });
+    }).then(function () { saveSession(); render(); if (S.grupoId) loadGroupData(); enviarCola(); aplicarRecomendacionGuardada(); });
   }
 
   // ===================== CAPTCHA (Cloudflare Turnstile) =====================
@@ -2709,6 +2709,8 @@
       case 'suscripcion': return back() + viewSuscripcion();
       case 'grupo': return back() + viewMiGrupo();
       case 'materias': return back() + viewMaterias();
+      case 'recomienda': return back() + viewRecomienda();
+      case 'ayuda': return back() + viewAyuda();
     }
     var items = [
       ['disciplina', '⭐', 'Disciplina', 'Puntos por periodo'],
@@ -2723,12 +2725,64 @@
       ['suplentes', '🧑‍🏫', 'Suplentes', 'Acceso temporal para tus días económicos'],
       ['cuenta', '👤', 'Mi cuenta', 'Nombre, celular, contraseña o borrar la cuenta'],
       ['suscripcion', '✨', 'Mi suscripción', S.user.rol === 'admin' ? '' : textoAcceso(acceso())],
+      ['recomienda', '💌', 'Recomienda Sísifo', 'Comparte tu código con otras maestras y gana meses gratis'],
+      WHATSAPP ? ['ayuda', '💬', 'Ayuda', 'Escríbenos por WhatsApp'] : null,
       ['aviso', '🔒', 'Aviso de privacidad', '']
     ];
-    if (S.user.rol === 'admin') { items = items.filter(function (i) { return i[0] !== 'suscripcion'; }); items.push(['admin', '🔐', 'Administración', 'Usuarios y grupos']); }
+    items = items.filter(Boolean);
+    if (S.user.rol === 'admin') { items = items.filter(function (i) { return i[0] !== 'suscripcion' && i[0] !== 'recomienda'; }); items.push(['admin', '🔐', 'Administración', 'Usuarios y grupos']); }
     return '<div class="list menu-list">' + items.map(function (i) {
       return '<div class="item" data-act="mas" data-v="' + i[0] + '"><span class="ic">' + i[1] + '</span><div class="name"><b>' + i[2] + '</b>' + (i[3] ? '<small>' + i[3] + '</small>' : '') + '</div><span>›</span></div>';
     }).join('') + '</div><div style="margin-top:14px"><button class="btn ghost" data-act="logout">Cerrar sesión</button></div>';
+  }
+  // ===================== Recomienda Sísifo =====================
+  var WHATSAPP = '';   // número con lada, solo dígitos (52…); vacío = no se muestra «Ayuda»
+  var LS_RECO = 'sisifo_recomendada_por';
+  function plural(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
+  function msgRecoRed(e) { return e && e.red ? 'Necesitas internet para esto' : (e && e.message) || 'No se pudo completar'; }
+  function cargarReco() {
+    S.reco = { cargando: true };
+    var r = S.reco;
+    api('miRecomendacion', {}).then(function (d) { if (S.reco === r) { S.reco = { data: d }; render(); } })
+      .catch(function (e) { if (S.reco === r) { S.reco = { error: msgRecoRed(e) }; render(); } });
+  }
+  function viewRecomienda() {
+    if (!S.reco) cargarReco();
+    var r = S.reco, html = '<h2>Recomienda Sísifo</h2>';
+    if (r.error) return html + '<div class="banner warn">' + esc(r.error) + '</div><button class="btn" data-act="reco-reintentar">Reintentar</button>';
+    if (!r.data) return html + '<div class="loading"><div class="spinner"></div>Cargando…</div>';
+    var d = r.data;
+    html += '<div class="card stack" style="text-align:center"><span class="muted small">Tu código</span>' +
+      '<div style="font-size:2rem;font-weight:800;letter-spacing:.18em">' + esc(d.codigo) + '</div>' +
+      '<button class="btn primary block" data-act="reco-compartir">📤 Compartir</button>' +
+      '<div class="small">' + plural(d.registradas || 0, 'maestra se registró', 'maestras se registraron') + ' con tu código · ' + plural(d.premios || 0, 'mes ganado', 'meses ganados') + '</div></div>' +
+      '<p class="small muted">Por cada maestra que se registre con tu código y active su suscripción, ganas un mes gratis.</p>';
+    if (d.puedeUsarCodigo) {
+      html += '<div class="card stack"><label class="field"><span>¿Te recomendó alguien? Escribe su código</span><input type="text" id="reco-codigo" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
+        '<button class="btn" data-act="reco-usar">Usar código</button></div>';
+    } else if (d.recomendadaPor) {
+      html += '<div class="card"><span class="small">Te recomendó <b>' + esc(d.recomendadaPor) + '</b></span></div>';
+    }
+    return html;
+  }
+  function viewAyuda() {
+    if (!WHATSAPP) return '<h2>Ayuda</h2>';
+    return '<h2>Ayuda</h2><div class="card stack"><p class="small" style="margin:0">¿Dudas o algo no te sale? Escríbenos y te ayudamos.</p>' +
+      '<a class="btn primary" href="https://wa.me/' + esc(WHATSAPP) + '" target="_blank" rel="noopener">Escríbenos por WhatsApp</a></div>';
+  }
+  /** Código guardado al abrir app.sisifo.mx/?r=CODIGO: se usa una sola vez cuando entra una maestra o maestro. */
+  function aplicarRecomendacionGuardada() {
+    var c = null;
+    try { c = localStorage.getItem(LS_RECO); } catch (e) { /* sin almacenamiento */ }
+    if (!c || !S.user || (S.user.rol !== 'maestra' && S.user.rol !== 'maestro') || navigator.onLine === false) return;
+    var borrar = function () { try { localStorage.removeItem(LS_RECO); } catch (e) { /* nada */ } };
+    api('miRecomendacion', {}).then(function (d) {
+      if (!d.puedeUsarCodigo) { borrar(); return; }
+      return api('usarRecomendacion', { codigo: c }).then(function (r) {
+        borrar(); S.reco = null;
+        toast('Te recomendó ' + r.recomendadaPor + '. ¡Bienvenida a Sísifo!');
+      });
+    }).catch(function (e) { if (!e.red && !e.auth) borrar(); });
   }
   // ===================== Suplentes =====================
   var PERMISOS_SUP = [
@@ -3807,7 +3861,7 @@
     'cerrar-modal': closeModal,
     mas: function (el) {
       if (!confirmLeave()) return;
-      if (S.view !== 'mas') S.view = 'mas'; S.mas = el.dataset.v || null; S.matEdit = null; if (S.guia) S.guia.activa = false; S.elegirFormato = false; S.cuenta = null;
+      if (S.view !== 'mas') S.view = 'mas'; S.mas = el.dataset.v || null; S.matEdit = null; if (S.guia) S.guia.activa = false; S.elegirFormato = false; S.cuenta = null; S.reco = null;
       if (S.mas === 'aviso') { S.mas = null; if (NATIVO) location.href = 'aviso-privacidad.html'; else window.open('aviso-privacidad.html', '_blank'); return; }
       if (S.mas === 'grupos') { S.mas = null; S.view = 'grupos'; render(); window.scrollTo(0, 0); return; } if (S.mas === 'admin') { S.admin.users = null; S.admin.sec = null; } if (S.mas === 'suplentes') S.sup = null; S.disc.key = null; S.carga.key = null; Hist.volver = !el.dataset.v; render(); window.scrollTo(0, 0); },
 
@@ -4350,6 +4404,24 @@
       var x = S.sup.data.suplencias.filter(function (y) { return y.id === el.dataset.id; })[0];
       busy(el, api('resetSuplente', { grupoId: S.grupoId, id: el.dataset.id })).then(function (r) { modalCredenciales(x.nombre, r.usuario, r.password, x.desde, x.hasta); });
     },
+    'reco-reintentar': function () { S.reco = null; render(); },
+    'reco-compartir': function () {
+      var d = S.reco && S.reco.data; if (!d) return;
+      var texto = 'Uso Sísifo para pasar lista y sacar calificaciones, y te lo recomiendo. Entra con mi enlace o escribe mi código ' + d.codigo + ': ' + d.enlace;
+      var copiar = function () {
+        var ok = function () { toast('Mensaje copiado'); };
+        if (navigator.clipboard) navigator.clipboard.writeText(texto).then(ok, function () { Dlg.copiar({ titulo: 'Copia el mensaje', contenido: texto }); });
+        else Dlg.copiar({ titulo: 'Copia el mensaje', contenido: texto });
+      };
+      if (navigator.share) navigator.share({ title: 'Sísifo', text: texto }).catch(function (e) { if (e && e.name !== 'AbortError') copiar(); });
+      else copiar();
+    },
+    'reco-usar': function (el) {
+      var inp = document.getElementById('reco-codigo'), c = inp ? inp.value.trim() : '';
+      if (!c) return toast('Escribe el código', true);
+      busy(el, api('usarRecomendacion', { codigo: c }).catch(function (e) { throw e.red ? new Error('Necesitas internet para esto') : e; }), 'Código registrado')
+        .then(function () { S.reco = null; render(); }, function () {});
+    },
     'sup-compartir': function () { navigator.share({ text: S.credTexto }).catch(function () {}); },
     'sup-copiar': function () {
       var ok = function () { toast('Mensaje copiado'); };
@@ -4529,6 +4601,15 @@
     if (saved && saved.user) { S.user = saved.user; S.grupoId = saved.grupoId; }
   } catch (e) { /* ignorar */ }
 
+  // Enlace de recomendación (?r=CODIGO): se guarda y se usa cuando entre una maestra o maestro
+  (function () {
+    var m = /[?&]r=([^&#]*)/.exec(location.search);
+    if (!m) return;
+    var c = decodeURIComponent(m[1]).toUpperCase().replace(/[\s-]/g, '');
+    if (/^[A-HJ-NP-Z2-9]{6}$/.test(c)) { try { localStorage.setItem(LS_RECO, c); } catch (e) { /* sin almacenamiento */ } }
+    if (history.replaceState) history.replaceState(null, '', urlApp() + location.hash);
+  })();
+
   // Regreso de Stripe (?pago=ok | ?pago=cancelado)
   var REGRESO_PAGO = (/[?&]pago=(ok|cancelado|portal)/.exec(location.search) || [])[1] || '';
   if (REGRESO_PAGO && history.replaceState) history.replaceState(null, '', urlApp());
@@ -4565,7 +4646,7 @@
     var arrancar = function () {
       return cargarCola().then(loadGroups).then(function () {
         saveSession(); render(); if (S.grupoId) loadGroupData(!!S.data);
-        enviarCola(); avisoRegresoPago();
+        enviarCola(); avisoRegresoPago(); aplicarRecomendacionGuardada();
       });
     };
     var inicio = navigator.onLine === false && S.user ? Promise.resolve({ data: { session: null }, error: errorRed() }) : sesionConLimite(S.user ? 6000 : 30000);
