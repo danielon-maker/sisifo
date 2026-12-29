@@ -18,6 +18,7 @@
   }
   var CUENTA_COMO_ASISTENCIA = { P: true, R: true, J: true };
 
+  function esTarea(a) { return a.tipo === 'tarea'; }
   function inRange(f, p) { return f >= p.inicio && f <= p.fin; }
 
   /** Índices rápidos sobre los datos crudos del grupo. */
@@ -83,6 +84,9 @@
     var p = d.periodos.filter(function (x) { return x.id === periodoId; })[0];
     if (!p) return null;
     var w = d.grupo.pesos;
+    // Tareas aparte de los trabajos: solo si la maestra les dio un porcentaje (pesos.tareas > 0).
+    // Con 0 (o sin el campo) todo cuenta junto como Trabajos, igual que antes.
+    var wT = Number(w.tareas) || 0, sep = wT > 0;
     var dmax = d.grupo.disciplinaMax || 10;
 
     var dias = diasDeClase(d, ix, p);
@@ -93,11 +97,14 @@
     var EXTRAS = conceptos(d);
     var porCampo = {};
     CAMPOS.forEach(function (c) {
-      var acts = d.actividades.filter(function (a) { return a.campo === c.id && inRange(a.fecha, p); });
+      // Una tarea con fecha futura todavía no tiene entregas: no cuenta en el «de N».
+      var acts = d.actividades.filter(function (a) { return a.campo === c.id && inRange(a.fecha, p) && (a.tipo !== 'tarea' || ix.entregas[a.id]); });
       var carga = ix.carga[p.id + '|TRAB_' + c.id] || {};
+      var actsTar = sep ? acts.filter(esTarea) : [];
+      var actsTrab = sep ? acts.filter(function (a) { return !esTarea(a); }) : acts;
       porCampo[c.id] = {
-        acts: acts, carga: carga, final: ix.carga[p.id + '|FINAL_' + c.id] || {},
-        posibles: acts.length + (Number(carga.TOTAL) || 0),
+        acts: acts, actsTrab: actsTrab, actsTar: actsTar, carga: carga, final: ix.carga[p.id + '|FINAL_' + c.id] || {},
+        posibles: actsTrab.length + (Number(carga.TOTAL) || 0), posiblesTareas: actsTar.length,
         examen: examenDe(d, p.id, c.id, 'trimestral')
       };
     });
@@ -126,10 +133,11 @@
       CAMPOS.forEach(function (c) {
         var pc = porCampo[c.id];
         // Solo cuentan las actividades que tienen registro de este alumno (las de antes de que llegara, no).
-        var hechos = 0, posT = 0;
-        pc.acts.forEach(function (a) { var v = (ix.entregas[a.id] || {})[al.id]; if (v == null) return; posT++; hechos += Number(v) || 0; });
+        var hechos = 0, posT = 0, hechosR = 0, posR = 0;
+        pc.actsTrab.forEach(function (a) { var v = (ix.entregas[a.id] || {})[al.id]; if (v == null) return; posT++; hechos += Number(v) || 0; });
+        pc.actsTar.forEach(function (a) { var v = (ix.entregas[a.id] || {})[al.id]; if (v == null) return; posR++; hechosR += Number(v) || 0; });
         if (pc.carga[al.id] != null && pc.carga[al.id] !== '') { hechos += Number(pc.carga[al.id]) || 0; posT += Number(pc.carga.TOTAL) || 0; }
-        var rTrab = posT ? hechos / posT : 0;
+        var rTrab = posT ? hechos / posT : 0, rTar = posR ? hechosR / posR : 0;
 
         var ex = pc.examen, aciertos = null, rEx = 0;
         if (ex) {
@@ -138,15 +146,15 @@
           rEx = aciertos == null ? 0 : aciertos / ex.reactivos;
         }
         // Materia sin examen ni trabajos (de este alumno) en el periodo: no se califica (no baja el promedio)
-        var hayEx = !!ex, hayTrab = posT > 0;
-        var sinDatos = !hayEx && !hayTrab;
+        var hayEx = !!ex, hayTrab = posT > 0, hayTar = posR > 0;
+        var sinDatos = !hayEx && !hayTrab && !hayTar;
         // Lo que todavía no tiene datos (examen sin aplicar, sin trabajos, sin lista, concepto sin capturar) y los
         // conceptos que no aplican en esta materia no cuentan: su porcentaje se reparte proporcionalmente en lo demás.
         // Si el examen ya se aplicó y el alumno no tiene resultado, sí cuenta como 0 (faltó).
-        var cuenta = { examen: hayEx, trabajos: hayTrab, asistencia: hayAsis, disciplina: true };
+        var cuenta = { examen: hayEx, trabajos: hayTrab, tareas: hayTar, asistencia: hayAsis, disciplina: true };
         var extraCuenta = {};
         EXTRAS.forEach(function (k) { extraCuenta[k.clave] = aplicaEn(k, c.id) && !!extraConDatos[k.clave + '|' + (k.tipo === 'materia' ? c.id : '')]; });
-        var denom = (cuenta.examen ? w.examen : 0) + (cuenta.trabajos ? w.trabajos : 0) + (cuenta.asistencia ? w.asistencia : 0) + w.disciplina +
+        var denom = (cuenta.examen ? w.examen : 0) + (cuenta.trabajos ? w.trabajos : 0) + (cuenta.tareas ? wT : 0) + (cuenta.asistencia ? w.asistencia : 0) + w.disciplina +
           EXTRAS.reduce(function (s, k) { return s + (extraCuenta[k.clave] ? k.peso : 0); }, 0);
         var f = denom > 0 ? 10 / denom : 0;
         var ef = function (peso, si) { return si ? peso * f * 10 : 0; };
@@ -160,7 +168,7 @@
         });
         // Calificación de la boleta capturada a mano (trimestre que ya pasó y del que solo se tiene el final): manda.
         var vf = pc.final[al.id], hayFinal = vf != null && vf !== '';
-        var cal = hayFinal ? Number(vf) : sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
+        var cal = hayFinal ? Number(vf) : sinDatos ? null : ((cuenta.examen ? rEx * w.examen : 0) + (cuenta.trabajos ? rTrab * w.trabajos : 0) + (cuenta.tareas ? rTar * wT : 0) + (cuenta.asistencia ? rAsis * w.asistencia : 0) + rDisc * w.disciplina + sumaExtras) * f;
         // Notas de especialistas: (100 − suma de porcentajes) % de lo calculado + cada parte por su porcentaje.
         // Si a un alumno le falta la nota de una parte, esa parte no cuenta y el resto se reescala.
         var esp = hayFinal ? null : especialistas(ix.comp[p.id + '|' + c.id], ix.compNotas, p.id, c.id, al.id, cal);
@@ -172,10 +180,12 @@
         var faltan = [];
         if (!cuenta.examen) faltan.push('examen');
         if (!cuenta.trabajos) faltan.push('trabajos');
+        if (sep && !cuenta.tareas) faltan.push('tareas');
         if (!cuenta.asistencia) faltan.push('asistencia');
         campos[c.id] = {
           examen: { reactivos: ex ? ex.reactivos : null, aciertos: aciertos, cal: ex && aciertos != null ? aciertos / ex.reactivos * 10 : null, pts: cuenta.examen ? rEx * w.examen * f : 0, pesoEf: ef(w.examen, cuenta.examen) },
           trabajos: { hechos: hechos, posibles: posT, pts: cuenta.trabajos ? rTrab * w.trabajos * f : 0, pesoEf: ef(w.trabajos, cuenta.trabajos) },
+          tareas: { hechos: hechosR, posibles: posR, pts: cuenta.tareas ? rTar * wT * f : 0, pesoEf: ef(wT, cuenta.tareas) },
           asistencia: { pts: cuenta.asistencia ? rAsis * w.asistencia * f : 0, pesoEf: ef(w.asistencia, cuenta.asistencia) },
           disciplina: { pts: rDisc * w.disciplina * f, pesoEf: ef(w.disciplina, true) },
           extras: extras,
@@ -209,7 +219,11 @@
     CAMPOS.forEach(function (c) { resumen[c.id] = distribucion(filas.map(function (f) { return vis(f.campos[c.id]); })); });
     resumen.PROM = distribucion(filas.map(function (f) { return f.promedioOficial != null ? f.promedioOficial : f.promedio; }));
 
-    return { campos: CAMPOS, conceptos: EXTRAS, periodo: p, dias: dias, posiblesAsis: posiblesAsis, hayBoleta: hayBoleta, hayObs: hayObs, porCampo: porCampo, alumnos: filas, resumen: resumen };
+    // ¿Cada concepto extra tiene algo capturado en el trimestre? Si no, todavía no cuenta (y se avisa distinto).
+    var conceptoConDatos = {};
+    EXTRAS.forEach(function (k) { conceptoConDatos[k.clave] = Object.keys(extraConDatos).some(function (x) { return x.split('|')[0] === k.clave; }); });
+
+    return { separaTareas: sep, conceptoConDatos: conceptoConDatos, campos: CAMPOS, conceptos: EXTRAS, periodo: p, dias: dias, posiblesAsis: posiblesAsis, hayBoleta: hayBoleta, hayObs: hayObs, porCampo: porCampo, alumnos: filas, resumen: resumen };
   }
 
   /**
@@ -265,14 +279,15 @@
     var dias = p ? diasDeClase(d, ix, p) : [];
     var asis = { F: [], R: [], J: [] };
     dias.forEach(function (fch) { var e = (ix.asis[fch] || {})[alumnoId]; if (asis[e]) asis[e].push(fch); });
-    var pendientes = [], calificados = [];
+    var pendientes = [], calificados = [], proximas = [];
     if (p) campos(d).forEach(function (c) {
       d.actividades.filter(function (a) { return a.campo === c.id && inRange(a.fecha, p); })
         .sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; })
         .forEach(function (a) {
           var v = (ix.entregas[a.id] || {})[alumnoId];
+          if (a.tipo === 'tarea' && !ix.entregas[a.id] && a.fecha > hoyIso) { proximas.push({ materia: c.nombre, titulo: a.titulo, fecha: a.fecha }); return; }   // tarea futura: se entrega después
           if (a.modalidad === 'numero') { if (v != null) calificados.push({ materia: c.nombre, titulo: a.titulo, fecha: a.fecha, nota: Math.round(Number(v) * 10) }); return; }
-          if (v == null || Number(v) < 1) pendientes.push({ materia: c.nombre, titulo: a.titulo, fecha: a.fecha, valor: v == null ? 0 : Number(v) });
+          if (v == null || Number(v) < 1) pendientes.push({ materia: c.nombre, titulo: a.titulo, fecha: a.fecha, tipo: a.tipo === 'tarea' ? 'tarea' : 'trabajo', valor: v == null ? 0 : Number(v) });
         });
     });
     var diag = {};
@@ -281,7 +296,7 @@
       var ac = ex ? (ix.resultados[ex.id] || {})[alumnoId] : null;
       diag[c.id] = ex ? { aciertos: ac == null ? null : ac, reactivos: ex.reactivos, cal: ac == null ? null : ac / ex.reactivos * 10 } : null;
     });
-    return { porPeriodo: porPeriodo, actual: actual, faltas: asis.F, retardos: asis.R, justificadas: asis.J, pendientes: pendientes, calificados: calificados, diagnostico: diag };
+    return { porPeriodo: porPeriodo, actual: actual, faltas: asis.F, retardos: asis.R, justificadas: asis.J, pendientes: pendientes, calificados: calificados, proximas: proximas, diagnostico: diag };
   }
 
   /**
@@ -302,7 +317,7 @@
       if (bajas.length) { m.push({ t: 'Menos de ' + UMBRALES.materia + ' en ' + bajas.map(function (c) { return c.nombre; }).join(', '), g: true }); grave++; }
       if (f.asis.posibles >= UMBRALES.diasMinimos && f.asis.asistio / f.asis.posibles < UMBRALES.asistencia) m.push({ t: 'Asistencia ' + Math.round(f.asis.asistio / f.asis.posibles * 100) + '%' });
       var h = 0, pos = 0;
-      R.campos.forEach(function (c) { h += f.campos[c.id].trabajos.hechos; pos += f.campos[c.id].trabajos.posibles; });
+      R.campos.forEach(function (c) { var x = f.campos[c.id]; h += x.trabajos.hechos + x.tareas.hechos; pos += x.trabajos.posibles + x.tareas.posibles; });
       if (pos >= UMBRALES.trabajosMinimos && h / pos < UMBRALES.trabajos) m.push({ t: 'Entrega ' + Math.round(h / pos * 100) + '% de trabajos' });
       var falto = R.campos.filter(function (c) { var e = f.campos[c.id].examen; return e.reactivos != null && e.aciertos == null; });
       if (falto.length) m.push({ t: 'Faltó al examen de ' + falto.map(function (c) { return c.nombre; }).join(', ') });
