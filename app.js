@@ -32,7 +32,7 @@
   var S = {
     token: null, user: null, groups: [], grupoId: null, data: null, auth: HASH.type === 'recovery' ? 'nueva' : 'entrar', authCorreo: '', esc: null,
     view: 'inicio', mas: null, periodoId: null, loading: false, dirty: false,
-    asis: null, trab: { campo: 'TODAS', editing: null }, ex: { tipo: 'trimestral', campo: 'TODAS', key: null },
+    asis: null, trab: { campo: 'TODAS', tipo: 'trabajo', editing: null }, ex: { tipo: 'trimestral', campo: 'TODAS', key: null },
     baja: null, disc: { key: null }, carga: { concepto: 'ASIS', key: null }, cal: { tab: 'TODOS' }, guia: null, admin: { users: null, sec: null }, pts: { key: null }
   };
 
@@ -581,7 +581,7 @@
     saveActivity: function (d, p) {
       var a = p.actividad;
       var previa = d.actividades.filter(function (x) { return x.id === a.id; })[0];
-      d.actividades = d.actividades.filter(function (x) { return x.id !== a.id; }).concat([{ id: a.id, campo: a.campo, fecha: a.fecha, titulo: a.titulo, modalidad: a.modalidad || (previa && previa.modalidad) || 'entrega' }]);
+      d.actividades = d.actividades.filter(function (x) { return x.id !== a.id; }).concat([{ id: a.id, campo: a.campo, fecha: a.fecha, titulo: a.titulo, modalidad: a.modalidad || (previa && previa.modalidad) || 'entrega', tipo: a.tipo || (previa && previa.tipo) || 'trabajo' }]);
       if (p.registros) d.entregas = d.entregas.filter(function (r) { return r[0] !== a.id; }).concat(p.registros.map(function (r) { return [a.id, r.alumnoId, r.valor]; }));
     },
     deleteActivity: function (d, p) {
@@ -1902,25 +1902,27 @@
     if (T.campo !== 'TODAS') T.campo = campoValido(T.campo);
     var todas = T.campo === 'TODAS';
     var p = periodo();
-    var html = campoChips(T.campo, 'trab-campo', true);
+    var esTar = T.tipo === 'tarea';
+    var html = '<div class="chips" style="margin-bottom:8px"><button class="chip' + (esTar ? '' : ' active') + '" data-act="trab-tipo" data-v="trabajo">Trabajos</button><button class="chip' + (esTar ? ' active' : '') + '" data-act="trab-tipo" data-v="tarea">Tareas</button></div>' + campoChips(T.campo, 'trab-campo', true);
     if (!p) return html + '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
     var ix = Calc.indexar(S.data);
     var visibles = {}; CAMPOS().forEach(function (c) { visibles[c.id] = true; });
-    var acts = S.data.actividades.filter(function (a) { return (todas ? visibles[a.campo] : a.campo === T.campo) && a.fecha >= p.inicio && a.fecha <= p.fin; })
+    var acts = S.data.actividades.filter(function (a) { return (a.tipo === 'tarea') === esTar && (todas ? visibles[a.campo] : a.campo === T.campo) && a.fecha >= p.inicio && a.fecha <= p.fin; })
       .sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
     var n = alumnosActivos().length;
-    var libreta = todas
+    var libreta = esTar ? 0 : todas
       ? CAMPOS().reduce(function (s, c) { var k = ix.carga[p.id + '|TRAB_' + c.id]; return s + (k ? Number(k.TOTAL) || 0 : 0); }, 0)
       : Number((ix.carga[p.id + '|TRAB_' + T.campo] || {}).TOTAL) || 0;
-    html += '<div class="row" style="margin:12px 0"><div class="grow"><h2 style="margin:0">' + (todas ? 'Todas las materias' : esc(campoNombre(T.campo))) + '</h2><span class="muted small">' + plural(acts.length, 'actividad', 'actividades') + ' en ' + esc(p.nombre) +
+    html += '<div class="row" style="margin:12px 0"><div class="grow"><h2 style="margin:0">' + (todas ? 'Todas las materias' : esc(campoNombre(T.campo))) + '</h2><span class="muted small">' + (esTar ? plural(acts.length, 'tarea', 'tareas') : plural(acts.length, 'trabajo', 'trabajos')) + ' en ' + esc(p.nombre) +
       (libreta ? ' + ' + libreta + ' de la libreta' : '') + '</span></div>' + (periodoEditable(p) ? '<button class="btn primary" data-act="trab-nueva">+ Nueva</button>' : '') + '</div>';
-    if (!acts.length) html += '<div class="banner info">Aún no hay actividades ' + (todas ? '' : 'de esta materia ') + 'en ' + esc(p.nombre) + '. Toca “+ Nueva” para registrar la primera.</div>';
+    if (!acts.length) html += '<div class="banner info">Aún no hay ' + (esTar ? 'tareas ' : 'trabajos ') + (todas ? '' : 'de esta materia ') + 'en ' + esc(p.nombre) + '. Toca “+ Nueva” para registrar la primera.</div>';
     html += '<div class="list">' + acts.map(function (a) {
       var e = ix.entregas[a.id] || {};
       var hechos = alumnosActivos().reduce(function (s, al) { return s + (Number(e[al.id]) || 0); }, 0);
       var conN = alumnosActivos().filter(function (al) { return e[al.id] != null; }).length;
-      var insignia = a.modalidad === 'numero' ? conN + '/' + n + ' con nota' : fmt1(hechos).replace('.0', '') + '/' + n;
-      return '<div class="item clickable" data-act="trab-abrir" data-id="' + a.id + '"><div class="name"><b>' + esc(a.titulo) + '</b><small>' + (todas ? esc(campoNombre(a.campo)) + ' · ' : '') + esc(fmtDate(a.fecha)) + (a.modalidad === 'numero' ? ' · con número' : '') + '</small></div><span class="badge">' + insignia + '</span><span>›</span></div>';
+      var futura = a.tipo === 'tarea' && a.fecha > today() && !conN;
+      var insignia = futura ? 'Próxima' : a.modalidad === 'numero' ? conN + '/' + n + ' con nota' : fmt1(hechos).replace('.0', '') + '/' + n;
+      return '<div class="item clickable" data-act="trab-abrir" data-id="' + a.id + '"><div class="name"><b>' + esc(a.titulo) + '</b><small>' + (todas ? esc(campoNombre(a.campo)) + ' · ' : '') + (futura ? 'Se entrega el ' : '') + esc(fmtDate(a.fecha)) + (a.modalidad === 'numero' ? ' · con número' : '') + '</small></div><span class="badge">' + insignia + '</span><span>›</span></div>';
     }).join('') + '</div>';
     return html;
   }
@@ -1937,7 +1939,7 @@
     var per = periodo(), fDef = today();
     if (per && (fDef < per.inicio || fDef > per.fin)) fDef = per.fin < today() ? per.fin : per.inicio;
     if (!(a && a.id)) { var hab = ultimoHabil(fDef > today() ? today() : fDef, ix); if (!per || (hab >= per.inicio && hab <= per.fin)) fDef = hab; }   // mismas reglas que Lista: sin sábado, domingo ni día sin clase
-    S.trab.editing = { id: a && a.id, titulo: a ? a.titulo : '', fecha: a ? a.fecha : fDef, fechaOriginal: a ? a.fecha : null, campo: a ? a.campo : (S.trab.campo === 'TODAS' ? '' : S.trab.campo), modalidad: modalidad, valores: valores };
+    S.trab.editing = { id: a && a.id, titulo: a ? a.titulo : '', fecha: a ? a.fecha : fDef, fechaOriginal: a ? a.fecha : null, tipo: a ? (a.tipo === 'tarea' ? 'tarea' : 'trabajo') : S.trab.tipo, campo: a ? a.campo : (S.trab.campo === 'TODAS' ? '' : S.trab.campo), modalidad: modalidad, valores: valores };
     S.dirty = !(a && a.id);
   }
 
@@ -1947,26 +1949,30 @@
     Object.keys(E.valores).forEach(function (k) { if (num) { if (E.valores[k] !== '') conNota++; } else hechos += E.valores[k]; });
     var ro = !!E.fechaOriginal && !fechaEditable(E.fechaOriginal);
     var per = periodo(), fMin = per ? per.inicio : '', fMax = per ? per.fin : '', s = SUP();
-    if (!fMax || fMax > today()) fMax = today();   // no se registran trabajos de días que todavía no llegan
+    var esTar = E.tipo === 'tarea', futura = esTar && E.fecha > today();
+    if (esTar) { var ultimo = S.data.periodos.reduce(function (m, q) { return q.fin > m ? q.fin : m; }, ''); if (ultimo) fMax = ultimo; }   // las tareas pueden ser de días que todavía no llegan
+    else if (!fMax || fMax > today()) fMax = today();   // no se registran trabajos de días que todavía no llegan
     if (s && !s.permisos.fueraPeriodo) { if (s.desde > fMin) fMin = s.desde; if (s.hasta < fMax || !fMax) fMax = s.hasta; }
     var head = '<div class="row" style="margin-bottom:8px"><button class="btn ghost" data-act="trab-volver">‹ Volver</button></div>';
     var opciones = (E.campo ? '' : '<option value="" selected disabled>Elige la materia</option>') + CAMPOS().map(function (c) { return '<option value="' + c.id + '"' + (c.id === E.campo ? ' selected' : '') + '>' + esc(c.nombre) + '</option>'; }).join('');
-    var html = '<div class="card stack"><label class="field"><span>Materia</span><select data-input="trab-campo">' + opciones + '</select></label><label class="field"><span>Nombre de la actividad</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
+    var html = '<div class="card stack"><div class="field"><span>Tipo</span><div class="row"><button class="btn' + (esTar ? '' : ' primary') + '" data-act="trab-tipo-ed" data-v="trabajo">Trabajo</button><button class="btn' + (esTar ? ' primary' : '') + '" data-act="trab-tipo-ed" data-v="tarea">Tarea</button></div></div><label class="field"><span>Materia</span><select data-input="trab-campo">' + opciones + '</select></label><label class="field"><span>Nombre de ' + (esTar ? 'la tarea' : 'la actividad') + '</span><input type="text" data-input="trab-titulo" value="' + esc(E.titulo) + '" placeholder="Ej: Sustantivos y adjetivos"></label>' +
       '<div class="field"><span>Fecha</span><div class="row nowrap">' + campoFecha(E.fecha, 'data-input="trab-fecha"' + (fMin ? ' min="' + fMin + '"' : '') + (fMax ? ' max="' + fMax + '"' : '')) + '</div></div>' +
       '<div class="field"><span>Cómo se califica</span>' + (E.id
         ? '<b>' + (num ? 'Con número (1 a 10)' : 'Entregó / No / Medio') + '</b>'
         : '<div class="row"><button class="btn' + (num ? '' : ' primary') + '" data-act="trab-modo" data-v="entrega">Entregó / No / Medio</button><button class="btn' + (num ? ' primary' : '') + '" data-act="trab-modo" data-v="numero">Con número</button></div>') + '</div></div>' +
-      (num
+      (futura
+        ? '<div class="banner info">Se entrega el <b>' + esc(fmtDate(E.fecha)) + '</b>. Se guarda sin entregas; cuando llegue el día, ábrela para marcar quién entregó.</div>'
+        : num
         ? '<div class="trab-resumen"><div class="row nowrap"><span class="grow"><b>' + conNota + '</b> de ' + alumnosActivos().length + ' con calificación</span>' + ayuda('Escribe un número entero del 1 al 10 para cada alumno. Déjalo vacío si todavía no lo capturas.', 'Calificar con número') + '</div></div>'
         : '<div class="trab-resumen"><div class="row nowrap"><span class="grow"><b>' + fmt1(hechos).replace('.0', '') + '</b> de ' + alumnosActivos().length + ' entregaron</span>' + ayuda('Todos inician como “Entregó”. Toca el estado de cada alumno para cambiarlo: Entregó → No → Medio.', 'Entregas') + '</div>' +
           '<div class="row trab-botones"><button class="btn grow" data-act="trab-todos">Todos entregaron</button><button class="btn grow" data-act="trab-nadie">Nadie entregó</button></div></div>') +
-      '<div class="list">' + alumnosVisibles().map(function (a, i) {
+      (futura ? '' : '<div class="list">' + alumnosVisibles().map(function (a, i) {
         var v = E.valores[a.id];
         if (num) return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" class="nota-num" data-input="trab-num" data-id="' + a.id + '" data-i="' + i + '" value="' + esc(v) + '" placeholder="—" aria-label="Calificación de ' + esc(nombreVis(a)) + '" enterkeyhint="next"></div>';
         return '<div class="item"><span class="num">' + a.num + '</span><div class="name">' + esc(nombreVis(a)) + '</div><button class="state ' + ENTREGA[v].cls + '" data-act="trab-toggle" data-id="' + a.id + '">' + ENTREGA[v].label + '</button></div>';
-      }).join('') + '</div>';
-    if (E.id && puede('eliminar')) html += '<div style="margin-top:14px"><button class="btn danger block" data-act="trab-eliminar">Eliminar actividad</button></div>';
-    html += '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="trab-guardar">Guardar actividad</button></div></div>';
+      }).join('') + '</div>');
+    if (E.id && puede('eliminar')) html += '<div style="margin-top:14px"><button class="btn danger block" data-act="trab-eliminar">Eliminar ' + (esTar ? 'tarea' : 'actividad') + '</button></div>';
+    html += '<div class="sticky-actions"><div class="inner"><button class="btn primary" data-act="trab-guardar">Guardar ' + (esTar ? 'tarea' : 'actividad') + '</button></div></div>';
     return head + soloVer(ro, html);
   }
 
@@ -2162,7 +2168,7 @@
       '<button class="icon-btn info-btn' + (S.cal.info ? ' active' : '') + '" data-act="cal-info" title="Cómo se calcula" aria-label="Cómo se calcula">ⓘ</button></div>';
     if (S.cal.info) {
       html += '<div class="card small" style="padding:10px 12px"><b>' + esc(p.nombre) + '</b> · ' + R.posiblesAsis + ' días de clase<br>' +
-        'Cada materia: Examen ' + w.examen + '% · Trabajos ' + w.trabajos + '% · Asistencia ' + w.asistencia + '% · Disciplina ' + w.disciplina + '%' +
+        'Cada materia: Examen ' + w.examen + '% · Trabajos ' + w.trabajos + '%' + (R.separaTareas ? ' · Tareas ' + w.tareas + '%' : '') + ' · Asistencia ' + w.asistencia + '% · Disciplina ' + w.disciplina + '%' +
         Calc.conceptos(S.data).map(function (k) { return ' · ' + esc(k.nombre) + ' ' + k.peso + '%'; }).join('') +
         '<br><span class="muted">Rojo: menos de 6.5 · Amarillo: 6.5 a 8.9 · Verde: 9 o más. Se cambian en Más → Periodos y porcentajes.</span></div>';
     }
@@ -2171,7 +2177,8 @@
     R.conceptos.forEach(function (k) {
       if (!k.peso) return;
       var falta = 0;
-      R.alumnos.forEach(function (f) { R.campos.forEach(function (c) { if (f.campos[c.id].cal != null && f.campos[c.id].extras[k.clave] && f.campos[c.id].extras[k.clave].valor == null) falta++; }); });
+      if (!R.conceptoConDatos[k.clave]) { html += '<div class="banner info small">Todavía no capturas <b>' + esc(k.nombre) + '</b>; mientras tanto no cuenta en la calificación.' + (puede('examenes') ? ' <a href="#" data-act="ir-concepto" data-v="' + esc(k.clave) + '">Capturar</a>' : '') + '</div>'; return; }
+      R.alumnos.forEach(function (f) { R.campos.forEach(function (c) { if (f.campos[c.id].cal != null && f.campos[c.id].extras[k.clave] && f.campos[c.id].extras[k.clave].pesoEf > 0 && f.campos[c.id].extras[k.clave].valor == null) falta++; }); });
       if (falta) html += '<div class="banner warn small">Falta capturar <b>' + esc(k.nombre) + '</b> (' + falta + ' ' + (k.tipo === 'materia' ? 'calificaciones' : 'en total') + '; cuentan como 0).' + (puede('examenes') ? ' <a href="#" data-act="ir-concepto" data-v="' + esc(k.clave) + '">Capturar</a>' : '') + '</div>';
     });
 
@@ -2190,11 +2197,11 @@
         }).join('') + '</tbody></table></div>';
     } else {
       var pc = R.porCampo[tab];
-      html += '<div class="table-wrap"><table><thead><tr><th>#</th><th class="left">Alumno</th><th>Examen<br>' + (pc.examen ? pc.examen.reactivos + ' r.' : '—') + '</th><th>Trabajos<br>de ' + pc.posibles + '</th><th>Asist.<br>de ' + R.posiblesAsis + '</th><th>Disc.</th>' +
+      html += '<div class="table-wrap"><table><thead><tr><th>#</th><th class="left">Alumno</th><th>Examen<br>' + (pc.examen ? pc.examen.reactivos + ' r.' : '—') + '</th><th>Trabajos<br>de ' + pc.posibles + '</th>' + (R.separaTareas ? '<th>Tareas<br>de ' + pc.posiblesTareas + '</th>' : '') + '<th>Asist.<br>de ' + R.posiblesAsis + '</th><th>Disc.</th>' +
         conceptosDe(tab).map(function (k) { return '<th>' + esc(k.nombre.slice(0, 10)) + '<br>de ' + k.max + '</th>'; }).join('') + '<th>Cal.</th></tr></thead><tbody>' +
         filasVisibles(R.alumnos).map(function (f) {
           var c = f.campos[tab];
-          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(nombreVis(f.alumno)) + '</td><td>' + (c.examen.aciertos == null ? 'Faltó' : c.examen.aciertos) + '</td><td>' + fmt1(c.trabajos.hechos).replace('.0', '') + '</td><td>' + f.asis.asistio + '</td><td>' + f.disc.efectivos + '</td>' +
+          return '<tr class="clickable" data-act="cal-detalle" data-id="' + f.alumno.id + '"><td>' + f.alumno.num + '</td><td class="name">' + esc(nombreVis(f.alumno)) + '</td><td>' + (c.examen.aciertos == null ? 'Faltó' : c.examen.aciertos) + '</td><td>' + fmt1(c.trabajos.hechos).replace('.0', '') + '</td>' + (R.separaTareas ? '<td>' + fmt1(c.tareas.hechos).replace('.0', '') + '</td>' : '') + '<td>' + f.asis.asistio + '</td><td>' + f.disc.efectivos + '</td>' +
             conceptosDe(tab).map(function (k) { var e = c.extras[k.clave]; return '<td>' + (e.valor == null ? '—' : e.valor) + '</td>'; }).join('') + '<td>' + boletaHtml(c, R.hayBoleta) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
@@ -2314,6 +2321,17 @@
           { nombre: '9-10', color: '--b-alto', valores: C.map(function (c) { return R.resumen[c.id].alto; }).concat([R.resumen.PROM.alto]) }
         ]
       }) + '</div>';
+    if (R.separaTareas) {
+      var entrega = function (campo, parte) { var h = 0, n = 0; R.alumnos.forEach(function (f) { var x = f.campos[campo][parte]; h += x.hechos; n += x.posibles; }); return n ? h / n * 10 : null; };
+      html += '<div class="card"><h3 class="con-ayuda">Entrega de trabajos y tareas · ' + esc(p.nombre) + ayuda('Del total de trabajos y de tareas registrados, cuánto entregó el grupo (escala de 0 a 10).', 'Entrega de trabajos y tareas') + '</h3>' + Graficas.barrasH({
+        titulo: 'Entrega de trabajos y de tareas por materia', max: 10, umbral: 6.5,
+        categorias: C.map(function (c) { return c.nombre; }),
+        series: [
+          { nombre: 'Trabajos', color: '--s1', valores: C.map(function (c) { return entrega(c.id, 'trabajos'); }) },
+          { nombre: 'Tareas', color: '--s2', valores: C.map(function (c) { return entrega(c.id, 'tareas'); }) }
+        ]
+      }) + '</div>';
+    }
     var diagPropio = Calc.tieneDiagPropio(S.data, p.id), diag = Calc.resultadosExamen(S.data, 'diagnostico', diagPropio ? p.id : null), tri = Calc.resultadosExamen(S.data, 'trimestral', p.id);
     var hay = C.some(function (c) { return diag[c.id].examen || tri[c.id].examen; });
     html += '<div class="card"><h3 class="con-ayuda">Diagnóstico vs. examen ' + esc(p.nombre) + ayuda('Promedio del grupo en cada examen. La línea punteada marca 6.5.', 'Diagnóstico vs. examen') + '</h3>' +
@@ -2357,6 +2375,7 @@
       html += '<table style="margin-top:6px"><thead><tr><th class="left">Parte</th><th>Obtuvo</th><th>Aporta</th></tr></thead><tbody>' +
         fila('Examen', x.examen.pesoEf, x.examen.reactivos == null ? 'Sin examen' : x.examen.aciertos == null ? 'Faltó' : x.examen.aciertos + '/' + x.examen.reactivos, x.examen.pts) +
         fila('Trabajos', x.trabajos.pesoEf, x.trabajos.posibles ? fmt1(x.trabajos.hechos).replace('.0', '') + '/' + x.trabajos.posibles : 'Sin trabajos', x.trabajos.pts) +
+        (R.separaTareas ? fila('Tareas', x.tareas.pesoEf, x.tareas.posibles ? fmt1(x.tareas.hechos).replace('.0', '') + '/' + x.tareas.posibles : 'Sin tareas', x.tareas.pts) : '') +
         fila('Asistencia', x.asistencia.pesoEf, f.asis.posibles ? f.asis.asistio + '/' + f.asis.posibles : 'Sin lista', x.asistencia.pts) +
         fila('Disciplina', x.disciplina.pesoEf, f.disc.efectivos + '/' + f.disc.max + (f.disc.puntos == null ? ' (inicial)' : ''), x.disciplina.pts) +
         conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return fila(esc(k.nombre), e.pesoEf, e.valor == null ? '—' : e.valor + '/' + e.max, e.pts); }).join('') +
@@ -2666,10 +2685,19 @@
     // Trabajos pendientes
     if (Z.calificados.length) html += '<h3>Trabajos con calificación</h3><div class="table-wrap"><table><thead><tr><th class="left">Materia</th><th class="left">Actividad</th><th>Fecha</th><th>Nota</th></tr></thead><tbody>' +
       Z.calificados.map(function (t) { return '<tr><td class="left">' + esc(t.materia) + '</td><td class="left">' + esc(t.titulo) + '</td><td>' + esc(fmtDate(t.fecha)) + '</td><td><b>' + t.nota + '</b></td></tr>'; }).join('') + '</tbody></table></div>';
+    var sepT = Ra.separaTareas;
+    var tabPend = function (arr) {
+      return '<div class="table-wrap"><table><thead><tr><th class="left">Materia</th><th class="left">Actividad</th><th>Fecha</th><th></th></tr></thead><tbody>' +
+        arr.map(function (t) { return '<tr><td class="left">' + esc(t.materia) + '</td><td class="left">' + esc(t.titulo) + '</td><td>' + esc(fmtDate(t.fecha)) + '</td><td>' + (t.valor === 0.5 ? '<span class="g g-medio">½</span>' : '<span class="g g-bajo">No</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    };
+    var pTrab = sepT ? Z.pendientes.filter(function (t) { return t.tipo !== 'tarea'; }) : Z.pendientes, pTar = sepT ? Z.pendientes.filter(function (t) { return t.tipo === 'tarea'; }) : [];
     html += '<h3>Trabajos no entregados</h3>';
-    html += Z.pendientes.length ? '<div class="table-wrap"><table><thead><tr><th class="left">Materia</th><th class="left">Actividad</th><th>Fecha</th><th></th></tr></thead><tbody>' +
-      Z.pendientes.map(function (t) { return '<tr><td class="left">' + esc(t.materia) + '</td><td class="left">' + esc(t.titulo) + '</td><td>' + esc(fmtDate(t.fecha)) + '</td><td>' + (t.valor === 0.5 ? '<span class="g g-medio">½</span>' : '<span class="g g-bajo">No</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>'
-      : '<div class="banner ok small">Entregó todos los trabajos registrados en la app este trimestre.</div>';
+    html += pTrab.length ? tabPend(pTrab) : '<div class="banner ok small">Entregó todos los trabajos registrados en la app este trimestre.</div>';
+    if (sepT) {
+      html += '<h3>Tareas no entregadas</h3>';
+      html += pTar.length ? tabPend(pTar) : '<div class="banner ok small">Entregó todas las tareas registradas en la app este trimestre.</div>';
+    }
+    if (Z.proximas.length) html += '<h3>Tareas próximas</h3><div class="card stack">' + Z.proximas.map(function (t) { return '<div class="small"><b>' + esc(t.titulo) + '</b> · ' + esc(t.materia) + ' · Se entrega el ' + esc(fmtDate(t.fecha)) + '</div>'; }).join('') + '</div>';
 
     // Exámenes
     html += '<h3 style="margin-top:16px">Exámenes</h3><div class="table-wrap"><table><thead><tr><th class="left">Materia</th><th>Diagnóstico</th><th>' + esc(p.nombre) + '</th></tr></thead><tbody>' +
@@ -3046,16 +3074,17 @@
 
   function viewPeriodos() {
     var w = S.data.grupo.pesos;
-    var sep = S.data.grupo.calendarioSep;
+    var sep = S.data.grupo.calendarioSep, sepT = (Number(w.tareas) || 0) > 0;
     var html = '<h2 class="con-ayuda">Periodos' + ayuda('Las asistencias, trabajos y exámenes se agrupan por estas fechas. Un trimestre que todavía no empieza no se puede seleccionar.', 'Periodos') + '</h2>' +
       (sep ? '<div class="card"><b>Calendario oficial SEP ' + esc(S.data.grupo.ciclo) + '</b><p class="muted small" style="margin:4px 0 10px">Pone las fechas oficiales de T1, T2 y T3 y marca los días sin clase (CTE, suspensiones y vacaciones). Lo que ya capturaste se conserva.</p><button class="btn primary" data-act="aplicar-sep">Usar calendario SEP</button></div>' : '') +
       '<div id="periodos">' +
       S.data.periodos.map(function (p) { return periodoRow(p); }).join('') + '</div>' +
       '<div class="row" style="margin:10px 0 18px"><button class="btn" data-act="periodo-agregar">+ Agregar periodo</button><button class="btn primary" data-act="periodos-guardar">Guardar periodos</button></div>' +
       '<h2 class="con-ayuda">Porcentajes de la calificación' + ayuda('Cuánto vale cada parte dentro de la calificación de cada materia. Todo junto debe sumar 100%.', 'Porcentajes de la calificación') + '</h2><div class="card stack">' +
-      [['examen', 'Examen'], ['trabajos', 'Trabajos y tareas'], ['asistencia', 'Asistencia'], ['disciplina', 'Disciplina']].map(function (k) {
-        return '<label class="field"><span>' + k[1] + ' (%)</span><input type="number" min="0" max="100" class="peso-input" data-input="peso" id="peso-' + k[0] + '" value="' + w[k[0]] + '"></label>';
+      [['examen', 'Examen'], ['trabajos', sepT ? 'Trabajos' : 'Trabajos y tareas'], ['tareas', 'Tareas'], ['asistencia', 'Asistencia'], ['disciplina', 'Disciplina']].map(function (k) {
+        return '<label class="field" id="campo-peso-' + k[0] + '"' + (k[0] === 'tareas' && !sepT ? ' hidden' : '') + '><span>' + k[1] + ' (%)</span><input type="number" min="0" max="100" class="peso-input" data-input="peso" id="peso-' + k[0] + '" value="' + (w[k[0]] || 0) + '"></label>';
       }).join('') +
+      '<label class="row nowrap" style="gap:10px;cursor:pointer"><input type="checkbox" id="sep-tareas" data-change="sep-tareas"' + (sepT ? ' checked' : '') + ' style="width:22px;height:22px"><span class="grow"><b>Separar tareas de trabajos</b><br><span class="muted small">Apagado: las tareas cuentan junto con los trabajos. Encendido: las tareas tienen su propio porcentaje.</span></span></label>' +
       '<label class="field"><span>Puntos máximos de disciplina</span><input type="number" min="1" id="disc-max" value="' + S.data.grupo.disciplinaMax + '"></label></div>' +
       '<h3 class="con-ayuda">Otros conceptos' + ayuda('Agrega lo que también califiques: participación, proyecto, cuaderno, tareas en casa… Se capturan en la pestaña Exámenes, junto a Disciplina.', 'Otros conceptos') + '</h3>' +
       '<div id="conceptos">' + Calc.conceptos(S.data).map(conceptoRow).join('') + '</div>' +
@@ -3696,7 +3725,8 @@
         var actsNum = S.data.actividades.filter(function (a) { return a.modalidad === 'numero' && a.campo === c.id && a.fecha >= p.inicio && a.fecha <= p.fin; }).sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; });
         var cols = colsAlumno.concat([
           { t: 'REACTIVOS', w: 10, tipo: 'entero' }, { t: 'ACIERTOS', w: 10, tipo: 'entero' }, { t: 'CALIF. EXAMEN', w: 11, tipo: 'cal' }, { t: 'EXAMEN\n' + pctEf(g.pesos.examen, c.id), w: 11, tipo: 'num' },
-          { t: 'TRABAJOS\n(de ' + pc.posibles + ')', w: 11, tipo: 'entero' }, { t: 'TRABAJOS\n' + pctEf(g.pesos.trabajos, c.id), w: 11, tipo: 'num' },
+          { t: 'TRABAJOS\n(de ' + pc.posibles + ')', w: 11, tipo: 'entero' }, { t: 'TRABAJOS\n' + pctEf(g.pesos.trabajos, c.id), w: 11, tipo: 'num' }
+        ], R.separaTareas ? [{ t: 'TAREAS\n(de ' + pc.posiblesTareas + ')', w: 11, tipo: 'entero' }, { t: 'TAREAS\n' + pctEf(g.pesos.tareas, c.id), w: 11, tipo: 'num' }] : [], [
           { t: 'ASISTENCIAS\n(de ' + R.posiblesAsis + ')', w: 12, tipo: 'entero' }, { t: 'ASISTENCIA\n' + pctEf(g.pesos.asistencia, c.id), w: 11, tipo: 'num' },
           { t: 'DISCIPLINA\n(de ' + g.disciplinaMax + ')', w: 11, tipo: 'entero' }, { t: 'DISCIPLINA\n' + pctEf(g.pesos.disciplina, c.id), w: 11, tipo: 'num' }
         ]).concat([].concat.apply([], conceptosDe(c.id).map(function (k) {
@@ -3705,8 +3735,8 @@
         var filas = R.alumnos.map(function (f) {
           var x = f.campos[c.id];
           return [f.alumno.num, f.alumno.nombre, x.examen.reactivos == null ? '' : x.examen.reactivos, x.examen.aciertos == null ? '' : x.examen.aciertos,
-            x.examen.cal == null ? 'Faltó' : r2(x.examen.cal), r2(x.examen.pts), r2(x.trabajos.hechos), r2(x.trabajos.pts), f.asis.asistio, r2(x.asistencia.pts),
-            f.disc.efectivos, r2(x.disciplina.pts)].concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat(actsNum.map(function (a) { var v = (ixX.entregas[a.id] || {})[f.alumno.id]; return v == null ? '' : Math.round(Number(v) * 10); })).concat([r2(x.cal)])
+            x.examen.cal == null ? 'Faltó' : r2(x.examen.cal), r2(x.examen.pts), r2(x.trabajos.hechos), r2(x.trabajos.pts)].concat(R.separaTareas ? [r2(x.tareas.hechos), r2(x.tareas.pts)] : [], [f.asis.asistio, r2(x.asistencia.pts),
+            f.disc.efectivos, r2(x.disciplina.pts)]).concat([].concat.apply([], conceptosDe(c.id).map(function (k) { var e = x.extras[k.clave]; return [e.valor == null ? '' : e.valor, r2(e.pts)]; }))).concat(actsNum.map(function (a) { var v = (ixX.entregas[a.id] || {})[f.alumno.id]; return v == null ? '' : Math.round(Number(v) * 10); })).concat([r2(x.cal)])
             .concat(hb ? [x.oficial != null ? x.oficial : x.cal != null ? 'pendiente' : ''] : []).concat(R.hayObs ? [x.obs || ''] : []);
         });
         xlHoja(wb, nombreHoja(c.nombre), { titulo: c.largo + ' · ' + p.nombre, subtitulo: subtitulo, cols: cols, filas: filas });
@@ -3901,6 +3931,13 @@
 
     // Trabajos
     'trab-campo': function (el) { S.trab.campo = el.dataset.v; render(); },
+    'trab-tipo': function (el) { S.trab.tipo = el.dataset.v; render(); },
+    'trab-tipo-ed': function (el) {
+      var E = S.trab.editing; if (E.tipo === el.dataset.v) return;
+      E.tipo = el.dataset.v;
+      if (E.tipo === 'trabajo' && E.fecha > today()) E.fecha = ultimoHabil(today(), Calc.indexar(S.data));   // los trabajos no son de días futuros
+      S.dirty = true; render();
+    },
     'trab-nueva': function () { abrirActividad(null); render(); window.scrollTo(0, 0); },
     'trab-abrir': function (el) { abrirActividad(S.data.actividades.filter(function (a) { return a.id === el.dataset.id; })[0]); render(); window.scrollTo(0, 0); },
     'trab-volver': function () { if (!confirmLeave()) return; S.trab.editing = null; Hist.volver = true; render(); },
@@ -3918,22 +3955,24 @@
       if (!E.campo) return toast('Elige la materia de la actividad', true);
       if (!E.titulo.trim()) return toast('Escribe el nombre de la actividad', true);
       var per = periodo();
-      if (per && (E.fecha < per.inicio || E.fecha > per.fin)) return toast('La fecha debe estar dentro de ' + per.nombre + ' (' + fmtDate(per.inicio) + ' – ' + fmtDate(per.fin) + ')', true);
+      var tarFutura = E.tipo === 'tarea' && E.fecha > today();   // una tarea puede ser de un día que todavía no llega, incluso del siguiente trimestre
+      if (E.tipo !== 'tarea' && E.fecha > today()) return toast('Ese día todavía no llega; no se puede registrar por adelantado', true);
+      if (!tarFutura && per && (E.fecha < per.inicio || E.fecha > per.fin)) return toast('La fecha debe estar dentro de ' + per.nombre + ' (' + fmtDate(per.inicio) + ' – ' + fmtDate(per.fin) + ')', true);
       if (E.fecha !== E.fechaOriginal) {   // mismas reglas de fecha que Lista (una fecha ya guardada no se bloquea si no se cambia)
         var ixF = Calc.indexar(S.data), dowF = new Date(E.fecha + 'T12:00:00').getDay();
-        if (E.fecha > today()) return toast('Ese día todavía no llega; no se puede registrar por adelantado', true);
         if (dowF === 0 || dowF === 6) return toast('Es fin de semana, no hay clases', true);
         if (ixF.sinClase[E.fecha]) return toast('Ese día no hay clases (' + ixF.sinClase[E.fecha] + ')', true);
       }
       if (!fechaEditable(E.fecha)) return toast('Como suplente solo puedes registrar del ' + fmtDate(SUP().desde) + ' al ' + fmtDate(SUP().hasta), true);
       var regs;
-      if (E.modalidad === 'numero') {
+      if (tarFutura) regs = [];   // todavía no hay entregas: se marcan cuando llegue el día
+      else if (E.modalidad === 'numero') {
         var malo = Object.keys(E.valores).some(function (k) { var v = E.valores[k]; return v !== '' && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 10); });
         if (malo) return toast('Calificación inválida: usa números enteros del 1 al 10', true);
         regs = Object.keys(E.valores).filter(function (k) { return E.valores[k] !== ''; }).map(function (k) { return { alumnoId: k, valor: Number(E.valores[k]) / 10 }; });
       } else regs = Object.keys(E.valores).map(function (k) { return { alumnoId: k, valor: E.valores[k] }; });
       var idAct = E.id || uuid();
-      guardarCaptura(el, 'saveActivity', { grupoId: S.grupoId, actividad: { id: idAct, campo: E.campo, fecha: E.fecha, titulo: E.titulo.trim(), modalidad: E.modalidad }, registros: regs }, 'act|' + idAct, 'Trabajo: ' + E.titulo.trim() + ' (' + campoNombre(E.campo) + ')', 'Actividad guardada')
+      guardarCaptura(el, 'saveActivity', { grupoId: S.grupoId, actividad: { id: idAct, campo: E.campo, fecha: E.fecha, titulo: E.titulo.trim(), modalidad: E.modalidad, tipo: E.tipo }, registros: regs }, 'act|' + idAct, (E.tipo === 'tarea' ? 'Tarea: ' : 'Trabajo: ') + E.titulo.trim() + ' (' + campoNombre(E.campo) + ')', E.tipo === 'tarea' ? 'Tarea guardada' : 'Actividad guardada')
         .then(function () { S.dirty = false; S.trab.editing = null; Hist.volver = true; render(); });
     },
     'trab-eliminar': async function (el) {
@@ -4166,7 +4205,9 @@
       busy(el, api('savePeriodos', { grupoId: S.grupoId, periodos: ps }), 'Periodos guardados').then(function () { S.dirty = false; return refresh(); });
     },
     'pesos-guardar': function (el) {
-      var w = {}; ['examen', 'trabajos', 'asistencia', 'disciplina'].forEach(function (k) { w[k] = Number(document.getElementById('peso-' + k).value); });
+      var w = {}; ['examen', 'trabajos', 'tareas', 'asistencia', 'disciplina'].forEach(function (k) { w[k] = Number(document.getElementById('peso-' + k).value) || 0; });
+      if (!document.getElementById('sep-tareas').checked) w.tareas = 0;
+      else if (!(w.tareas > 0)) return toast('Escribe el porcentaje de Tareas (mayor que 0) o apaga «Separar tareas de trabajos»', true);
       var ks = Array.prototype.map.call(document.querySelectorAll('.concepto'), function (c) {
         var todas = c.querySelectorAll('.k-mat'), marcadas = Array.prototype.filter.call(todas, function (i) { return i.checked; }).map(function (i) { return i.value; });
         return { clave: c.dataset.clave || null, nombre: c.querySelector('.k-nombre').value, peso: Number(c.querySelector('.k-peso').value), max: Number(c.querySelector('.k-max').value), tipo: c.querySelector('.k-tipo').value,
@@ -4183,9 +4224,14 @@
       var k = conceptoPorClave(clave);
       if (!(await Dlg.escribir({ titulo: 'Eliminar "' + k.nombre + '"', texto: 'Se borra el concepto y todo lo capturado en él. No se puede deshacer.\n\nDespués ajusta los porcentajes para que vuelvan a sumar 100%.' }))) return;
       busy(el, api('deleteConcepto', { grupoId: S.grupoId, clave: clave })).then(function (res) {
-        toast('Concepto eliminado. Reparte su ' + res.peso + '% en otra parte y guarda.');
-        card.remove(); actualizarSumaPesos();
+        toast('Concepto eliminado. Su ' + res.peso + '% pasó a Trabajos');
+        card.remove();
         S.data.conceptos = S.data.conceptos.filter(function (x) { return x.clave !== clave; });
+        if (res.pesoTrabajos != null) {   // el servidor ya sumó ese % a Trabajos: se refleja en pantalla y en los datos
+          S.data.grupo.pesos.trabajos = res.pesoTrabajos;
+          var iTr = document.getElementById('peso-trabajos'); if (iTr) iTr.value = res.pesoTrabajos;
+        }
+        actualizarSumaPesos();
       });
     },
 
@@ -4436,6 +4482,16 @@
   function manejarCambio(e) {
     var k = e.target.dataset.change;
     if (e.target.dataset.act === 'mat-activo') { S.matEdit[Number(e.target.dataset.i)].activo = e.target.checked; S.dirty = true; render(); return; }
+    if (k === 'sep-tareas') {
+      // Encender: las tareas toman 10 puntos de Trabajos (o lo que haya). Apagar: su porcentaje vuelve a Trabajos. Siempre suma 100.
+      var iT = document.getElementById('peso-tareas'), iW = document.getElementById('peso-trabajos');
+      var vT = Number(iT.value) || 0, vW = Number(iW.value) || 0;
+      if (e.target.checked) { var toma = Math.min(10, vW); iT.value = vT + toma; iW.value = vW - toma; }
+      else { iW.value = vW + vT; iT.value = 0; }
+      document.getElementById('campo-peso-tareas').hidden = !e.target.checked;
+      document.querySelector('#campo-peso-trabajos span').textContent = (e.target.checked ? 'Trabajos' : 'Trabajos y tareas') + ' (%)';
+      S.dirty = true; actualizarSumaPesos(); return;
+    }
     if (k === 'esc-entidad') {
       var E = S.esc, ent = e.target.value, form = e.target.form;
       E.texto = form.texto.value; E.entidad = ent; E.municipio = '';
@@ -4477,7 +4533,11 @@
     if (!k) return;
     S.dirty = true;
     if (k === 'trab-titulo') S.trab.editing.titulo = t.value;
-    else if (k === 'trab-fecha') { S.trab.editing.fecha = t.value; t.previousElementSibling.textContent = textoFecha(t.value); }
+    else if (k === 'trab-fecha') {
+      var Ef = S.trab.editing, eraFutura = Ef.tipo === 'tarea' && Ef.fecha > today();
+      Ef.fecha = t.value; t.previousElementSibling.textContent = textoFecha(t.value);
+      if (Ef.tipo === 'tarea' && (Ef.fecha > today()) !== eraFutura) render();   // cambia entre «se entrega después» y la lista de entregas
+    }
     else if (k === 'trab-num') {
       var dig = t.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 2);
       if (dig !== t.value) t.value = dig;
