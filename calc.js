@@ -180,6 +180,7 @@
         var faltan = [];
         if (!cuenta.examen) faltan.push('examen');
         if (!cuenta.trabajos) faltan.push('trabajos');
+        if (sep && !cuenta.tareas) faltan.push('tareas');
         if (!cuenta.asistencia) faltan.push('asistencia');
         campos[c.id] = {
           examen: { reactivos: ex ? ex.reactivos : null, aciertos: aciertos, cal: ex && aciertos != null ? aciertos / ex.reactivos * 10 : null, pts: cuenta.examen ? rEx * w.examen * f : 0, pesoEf: ef(w.examen, cuenta.examen) },

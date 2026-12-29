@@ -865,7 +865,7 @@
     var franja = esSup() && S.user.suplencia ? '<div class="sup-franja">🧑‍🏫 Suplente · hasta el ' + esc(fmtDate(S.user.suplencia.hasta)) + (S.user.suplencia.titular ? ' · Titular: ' + esc(S.user.suplencia.titular) : '') + '</div>' : '';
     $app.innerHTML = conIconos(top + franja + htmlCola() + '<main>' + (withNav ? franjaLectura() : '') + (withNav && S.data ? franjaGuia() : '') + content + '</main>' + nav);
     montarCaptcha();
-    $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura select[data-input], .solo-lectura .sticky-actions button, .solo-lectura button[data-act="esp-agregar"], .solo-lectura button[data-act="esp-quitar"], .solo-lectura button[data-act="esp-guardar-partes"], .solo-lectura button.state, .solo-lectura .field button[data-act="fecha-abrir"]').forEach(function (el) { el.disabled = true; });
+    $app.querySelectorAll('.solo-lectura input[data-input], .solo-lectura select[data-input], .solo-lectura .sticky-actions button, .solo-lectura button[data-act="esp-agregar"], .solo-lectura button[data-act="esp-quitar"], .solo-lectura button[data-act="esp-guardar-partes"], .solo-lectura button.state, .solo-lectura button[data-act="trab-tipo-ed"], .solo-lectura .field button[data-act="fecha-abrir"]').forEach(function (el) { el.disabled = true; });
   }
 
   // ===================== Historial del navegador (Atrás y Adelante) =====================
@@ -1903,7 +1903,7 @@
     var todas = T.campo === 'TODAS';
     var p = periodo();
     var esTar = T.tipo === 'tarea';
-    var html = '<div class="chips" style="margin-bottom:8px"><button class="chip' + (esTar ? '' : ' active') + '" data-act="trab-tipo" data-v="trabajo">Trabajos</button><button class="chip' + (esTar ? ' active' : '') + '" data-act="trab-tipo" data-v="tarea">Tareas</button></div>' + campoChips(T.campo, 'trab-campo', true);
+    var html = '<div class="chips chips-tipo" style="margin-bottom:8px"><button class="chip' + (esTar ? '' : ' active') + '" data-act="trab-tipo" data-v="trabajo">Trabajos</button><button class="chip' + (esTar ? ' active' : '') + '" data-act="trab-tipo" data-v="tarea">Tareas</button></div>' + campoChips(T.campo, 'trab-campo', true);
     if (!p) return html + '<div class="banner warn">Configura los periodos en Más → Periodos.</div>';
     var ix = Calc.indexar(S.data);
     var visibles = {}; CAMPOS().forEach(function (c) { visibles[c.id] = true; });
@@ -1916,14 +1916,21 @@
     html += '<div class="row" style="margin:12px 0"><div class="grow"><h2 style="margin:0">' + (todas ? 'Todas las materias' : esc(campoNombre(T.campo))) + '</h2><span class="muted small">' + (esTar ? plural(acts.length, 'tarea', 'tareas') : plural(acts.length, 'trabajo', 'trabajos')) + ' en ' + esc(p.nombre) +
       (libreta ? ' + ' + libreta + ' de la libreta' : '') + '</span></div>' + (periodoEditable(p) ? '<button class="btn primary" data-act="trab-nueva">+ Nueva</button>' : '') + '</div>';
     if (!acts.length) html += '<div class="banner info">Aún no hay ' + (esTar ? 'tareas ' : 'trabajos ') + (todas ? '' : 'de esta materia ') + 'en ' + esc(p.nombre) + '. Toca “+ Nueva” para registrar la primera.</div>';
-    html += '<div class="list">' + acts.map(function (a) {
+    var itemTrab = function (a) {
       var e = ix.entregas[a.id] || {};
       var hechos = alumnosActivos().reduce(function (s, al) { return s + (Number(e[al.id]) || 0); }, 0);
       var conN = alumnosActivos().filter(function (al) { return e[al.id] != null; }).length;
       var futura = a.tipo === 'tarea' && a.fecha > today() && !conN;
       var insignia = futura ? 'Próxima' : a.modalidad === 'numero' ? conN + '/' + n + ' con nota' : fmt1(hechos).replace('.0', '') + '/' + n;
       return '<div class="item clickable" data-act="trab-abrir" data-id="' + a.id + '"><div class="name"><b>' + esc(a.titulo) + '</b><small>' + (todas ? esc(campoNombre(a.campo)) + ' · ' : '') + (futura ? 'Se entrega el ' : '') + esc(fmtDate(a.fecha)) + (a.modalidad === 'numero' ? ' · con número' : '') + '</small></div><span class="badge">' + insignia + '</span><span>›</span></div>';
-    }).join('') + '</div>';
+    };
+    html += '<div class="list">' + acts.map(itemTrab).join('') + '</div>';
+    // Tareas con fecha después del fin de este trimestre: se ven aquí para poder abrirlas, editarlas o borrarlas
+    if (esTar && p.fin >= today()) {
+      var prox = S.data.actividades.filter(function (a) { return a.tipo === 'tarea' && (todas ? visibles[a.campo] : a.campo === T.campo) && a.fecha > p.fin; })
+        .sort(function (a, b) { return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; });
+      if (prox.length) html += '<h3 style="margin-top:18px">Próximas</h3><p class="muted small" style="margin:0 0 8px">Son de un trimestre que todavía no empieza; ahí contarán.</p><div class="list">' + prox.map(itemTrab).join('') + '</div>';
+    }
     return html;
   }
 
@@ -3933,7 +3940,7 @@
     'trab-campo': function (el) { S.trab.campo = el.dataset.v; render(); },
     'trab-tipo': function (el) { S.trab.tipo = el.dataset.v; render(); },
     'trab-tipo-ed': function (el) {
-      var E = S.trab.editing; if (E.tipo === el.dataset.v) return;
+      var E = S.trab.editing; if (E.tipo === el.dataset.v || el.closest('.solo-lectura')) return;
       E.tipo = el.dataset.v;
       if (E.tipo === 'trabajo' && E.fecha > today()) E.fecha = ultimoHabil(today(), Calc.indexar(S.data));   // los trabajos no son de días futuros
       S.dirty = true; render();
@@ -4222,7 +4229,7 @@
       var card = el.closest('.concepto'), clave = card.dataset.clave;
       if (!clave) { card.remove(); actualizarSumaPesos(); return; }
       var k = conceptoPorClave(clave);
-      if (!(await Dlg.escribir({ titulo: 'Eliminar "' + k.nombre + '"', texto: 'Se borra el concepto y todo lo capturado en él. No se puede deshacer.\n\nDespués ajusta los porcentajes para que vuelvan a sumar 100%.' }))) return;
+      if (!(await Dlg.escribir({ titulo: 'Eliminar "' + k.nombre + '"', texto: 'Se borra el concepto y todo lo capturado en él. No se puede deshacer. Su porcentaje pasa a Trabajos.' }))) return;
       busy(el, api('deleteConcepto', { grupoId: S.grupoId, clave: clave })).then(function (res) {
         toast('Concepto eliminado. Su ' + res.peso + '% pasó a Trabajos');
         card.remove();
