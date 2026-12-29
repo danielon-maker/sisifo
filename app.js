@@ -2811,8 +2811,8 @@
     html += '<div class="card stack" style="text-align:center"><span class="muted small">Tu código</span>' +
       '<div style="font-size:2rem;font-weight:800;letter-spacing:.18em">' + esc(d.codigo) + '</div>' +
       '<button class="btn primary block" data-act="reco-compartir">📤 Compartir</button>' +
-      '<div class="small">' + plural(d.registradas || 0, 'maestra se registró', 'maestras se registraron') + ' con tu código · ' + plural(d.premios || 0, 'mes ganado', 'meses ganados') + '</div></div>' +
-      '<p class="small muted">Por cada maestra que se registre con tu código y active su suscripción, ganas un mes gratis.</p>';
+      '<div class="small">' + plural(d.registradas || 0, 'maestra se registró', 'maestras se registraron') + ' con tu código</div></div>' +
+      '<p class="small muted">' + (d.premioDisponible === false ? 'Ya ganaste tu mes gratis. Gracias por recomendar Sísifo; puedes seguir compartiendo tu código.' : 'Cuando una maestra se registre con tu código y lleve un mes con su suscripción, tú ganas un mes gratis (una sola vez).') + '</p>';
     if (d.puedeUsarCodigo) {
       html += '<div class="card stack"><label class="field"><span>¿Te recomendó alguien? Escribe su código</span><input type="text" id="reco-codigo" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>' +
         '<button class="btn" data-act="reco-usar">Usar código</button></div>';
