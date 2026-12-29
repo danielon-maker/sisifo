@@ -1452,7 +1452,7 @@
   function franjaArchivado() {
     if (!archivado()) return '';
     return '<div class="banner info small row nowrap franja-lectura franja-archivado"><span class="grow">📦 <b>Grupo archivado · solo lectura.</b> Puedes ver y descargar todo.</span>' +
-      (esSup() ? '' : '<button class="btn" style="min-height:34px;padding:0 10px;flex:none" data-act="grupo-archivar" data-id="' + esc(S.grupoId) + '" data-activo="1">Desarchivar</button>') + '</div>';
+      (esSup() ? '' : '<button class="btn" style="min-height:44px;padding:0 10px;flex:none" data-act="grupo-archivar" data-id="' + esc(S.grupoId) + '" data-activo="1">Desarchivar</button>') + '</div>';
   }
   function cicloSiguiente(c) { var m = /^(\d{4})-(\d{4})$/.exec(String(c || '').trim()); return m ? (Number(m[1]) + 1) + '-' + (Number(m[2]) + 1) : ''; }
   var LS_AHORA_NO = 'sisifo_archivar_ahora_no:';
@@ -2308,7 +2308,7 @@
     var html = '<div class="row nowrap" style="margin-bottom:6px"><b class="grow">Especialistas · ' + esc(p.nombre) + '</b>' +
       ayuda('Aquí capturas la nota de 0 a 10 de cada alumno en cada parte que da otra persona, trimestre por trimestre. Las partes y sus porcentajes se agregan en Más → Materias y valen para todo el ciclo. Si a un alumno le falta la nota, esa parte no cuenta y se avisa «falta nota de…».', 'Notas de especialistas') + '</div>' +
       '<div class="chips" style="margin-bottom:10px">' + campos.map(function (c) { return '<button class="chip' + (c.id === E.campo ? ' active' : '') + '" data-act="esp-campo" data-v="' + esc(c.id) + '">' + esc(c.nombre) + '</button>'; }).join('') + '</div>';
-    if (!guardadas.length) return html + '<div class="card small">' + esc(campoNombre(E.campo)) + ' todavía no tiene especialistas. <a href="#" data-act="mas" data-v="materias">Agregar especialistas en Materias</a></div>';
+    if (!guardadas.length) return html + '<div class="card small">' + (esSup() ? 'Este campo no tiene especialistas.' : esc(campoNombre(E.campo)) + ' todavía no tiene especialistas. <a href="#" data-act="mas" data-v="materias">Agregar especialistas en Materias</a>') + '</div>';
     html += '<div class="chips" style="margin:10px 0">' + guardadas.map(function (x) { return '<button class="chip' + (x.clave === E.clave ? ' active' : '') + '" data-act="esp-parte" data-v="' + esc(x.clave) + '">' + esc(x.nombre) + ' · ' + x.peso + '%</button>'; }).join('') + '</div>';
     var porId = {}; R.alumnos.forEach(function (f) { porId[f.alumno.id] = f; });
     var sin = alumnosVisibles().filter(function (a) { return E.v[a.id] == null || E.v[a.id] === ''; }).length;
