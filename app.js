@@ -358,7 +358,7 @@
         .catch(function () { throw errorRed(); })
         .finally(function () { if (t) clearTimeout(t); });
     }).then(function (j) {
-      if (!j.ok) { var e = new Error(j.error || 'Error'); e.auth = !!j.auth; e.choque = !!j.choque; e.lectura = !!j.lectura; throw e; }
+      if (!j.ok) { var e = new Error(j.error || 'Error'); e.api = true; e.auth = !!j.auth; e.choque = !!j.choque; e.lectura = !!j.lectura; throw e; }
       return j.data;
     });
   }
@@ -373,6 +373,38 @@
       throw e;
     });
   }
+
+  // ===================== Avisos de errores =====================
+  // Cuando la app falla por un error de programación (window.onerror / promesa rechazada sin atender), avisa a
+  // la API (reportarError) para que Daniel se entere en el resumen diario. NUNCA se manda nada de alumnos:
+  // solo el mensaje técnico del navegador (recortado), el archivo:línea y la versión. Los errores que vienen de
+  // la API (traen mensajes para la maestra, a veces con nombres) y los de falta de conexión NO se reportan.
+  // Sin conexión o sin sesión se descarta: no se encola. Igual en navegador y en las apps de tiendas.
+  var VERSION_APP = (NATIVO ? (IOS ? 'ios' : 'android') : 'web') + '-69';   // el número va con CACHE de sw.js
+  var AVISOS = { enviados: 0, vistos: {} };
+  function avisarError(origen, mensaje, donde) {
+    try {
+      if (!sb || !S.token || navigator.onLine === false) return;
+      mensaje = String(mensaje || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      if (!mensaje || /^Script error\.?$|ResizeObserver loop/.test(mensaje)) return;
+      var clave = origen + mensaje;
+      if (AVISOS.vistos[clave] || AVISOS.enviados >= 5) return;   // el mismo error una vez, y pocos por sesión
+      AVISOS.vistos[clave] = true; AVISOS.enviados++;
+      apiCruda('reportarError', { accion: origen, mensaje: donde ? mensaje + ' @ ' + donde : mensaje, version: VERSION_APP }, null, 8000)
+        .catch(function () { /* sin conexión o con error: se descarta */ });
+    } catch (e) { /* avisar nunca debe causar otro error */ }
+  }
+  window.addEventListener('error', function (ev) {
+    // Errores de carga de imágenes o scripts llegan sin .message (ev.target); no son de programación.
+    if (!ev || !ev.message) return;
+    var archivo = String(ev.filename || '').split('?')[0].split('/').pop();
+    avisarError('window.onerror', ev.message, archivo ? archivo + ':' + (ev.lineno || 0) + ':' + (ev.colno || 0) : '');
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev && ev.reason;
+    if (r && (r.api || r.red || r.auth || r.choque || r.lectura)) return;
+    avisarError('unhandledrejection', r && r.message ? r.message : r, '');
+  });
 
   function busy(btn, promise, okMsg) {
     var txt = btn ? btn.textContent : '';
